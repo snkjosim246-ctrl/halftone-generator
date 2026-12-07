@@ -238,6 +238,9 @@
       canvas#preview{ display:block; width:100%; height:100%; }
       .contrast-warn{ display:block; margin:12px auto 0; max-width:880px; width:100%; background:#fdecea; border:2px solid #c0392b; color:#8e2418; font-weight:700; font-size:13.5px; border-radius:8px; padding:10px 14px; text-align:center; }
       .contrast-warn[hidden]{ display:none !important; }
+      .contrast-warn .cw-btns{ display:block; margin-top:8px; }
+      .contrast-warn button{ background:#8e2418; color:#fff; border:0; border-radius:6px; font-weight:700; font-size:12.5px; padding:7px 12px; margin:2px 4px; cursor:pointer; }
+      .contrast-warn button:hover{ background:#c0392b; }
       .empty-note{ display:none; margin:12px auto 0; max-width:880px; width:100%; color:#b3402a; font-size:13px; text-align:center; }
       .empty-note.show{ display:block; }
       .zoombar{
@@ -521,7 +524,13 @@
             <canvas id="preview" width="1000" height="1000" aria-label="Halftone preview"></canvas>
           </div>
         </div>
-        <p class="contrast-warn" id="contrastWarn" role="alert" hidden></p>
+        <div class="contrast-warn" id="contrastWarn" role="alert" hidden>
+          <span id="contrastWarnText"></span>
+          <span class="cw-btns">
+            <button type="button" id="contrastFixDots">Make dots visible (change dot colour)</button>
+            <button type="button" id="contrastFixBg">Change background instead</button>
+          </span>
+        </div>
         <p class="empty-note" id="emptyNote">Image source selected, but no image is loaded yet — upload one from the Source panel.</p>
 
         <div class="zoombar" aria-label="Preview zoom">
@@ -953,12 +962,14 @@
       }
 
       /* ---------- CONTRAST GUARD ----------
-         An invisible pattern must be impossible to produce silently.
-         If the dot colour is (nearly) the background colour, the colour
-         is automatically switched to a clearly visible one and a loud
-         warning is shown. "Transparent" counts as white here: previews,
-         stock thumbnails and most viewers render transparency on white,
-         which is exactly how white dots became invisible before. */
+         An invisible pattern must be impossible to produce SILENTLY.
+         If the dot colour is (nearly) the background colour, a loud
+         warning is shown with one-click fixes — but the user's colour
+         is NEVER changed automatically: warn, don't override. The fix
+         happens only when he clicks one of the fix buttons.
+         "Transparent" counts as white here: previews, stock thumbnails
+         and most viewers render transparency on white, which is exactly
+         how white dots became invisible before. */
       function hexRgbArr(hex){
         var h = String(hex || "").replace("#", "");
         if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
@@ -976,28 +987,49 @@
         var dr = x[0] - y[0], dg = x[1] - y[1], db = x[2] - y[2];
         return Math.sqrt(dr * dr + dg * dg + db * db);
       }
-      function ensureContrast(){
+      function contrastReplacement(){
+        var bg = effectiveBgHex();
+        return colourDistance("#111111", bg) >= colourDistance("#ffffff", bg) ? "#111111" : "#ffffff";
+      }
+      function checkContrast(){
         var warn = document.getElementById("contrastWarn");
         var bg = effectiveBgHex();
         if (colourDistance(state.color, bg) >= 48){
           if (warn) warn.hidden = true;
           return false;
         }
-        var old = state.color;
-        var repl = colourDistance("#111111", bg) >= colourDistance("#ffffff", bg) ? "#111111" : "#ffffff";
-        state.color = repl;
-        var cp = document.getElementById("colorPicker"), ct = document.getElementById("colorText");
-        if (cp) cp.value = repl;
-        if (ct) ct.value = repl;
+        // Warn loudly — but do NOT touch state.color. The pattern stays
+        // exactly as the user specified until HE clicks a fix button.
         if (warn){
-          warn.textContent = "⚠ Contrast guard: dot colour " + old + " is almost the same as the background (" + bg + ") — the pattern would be invisible. The dot colour was changed to " + repl + " automatically so the design stays visible.";
+          var txt = document.getElementById("contrastWarnText");
+          if (txt) txt.textContent = "⚠ Dots invisible on this background: dot colour " + state.color + " is almost the same as the background (" + bg + ") — the pattern cannot be seen. Your colour was NOT changed. Fix it with one click:";
           warn.hidden = false;
         }
         return true;
       }
+      // One-click fixes — applied ONLY on the user's click.
+      (function(){
+        var fixDots = document.getElementById("contrastFixDots");
+        var fixBg = document.getElementById("contrastFixBg");
+        if (fixDots) fixDots.addEventListener("click", function(){
+          var repl = contrastReplacement();
+          state.color = repl;
+          var cp = document.getElementById("colorPicker"), ct = document.getElementById("colorText");
+          if (cp) cp.value = repl;
+          if (ct) ct.value = repl;
+          generate();
+        });
+        if (fixBg) fixBg.addEventListener("click", function(){
+          // Keep his dot colour; move the BACKGROUND to the far side.
+          var target = colourDistance(state.color, "#000000") >= colourDistance(state.color, "#ffffff") ? "black" : "white";
+          state.bg = target;
+          syncSeg("bgSeg", "bg", state.bg);
+          generate();
+        });
+      })();
 
       function generate(){
-        ensureContrast();
+        checkContrast();
         computeElements();
         drawPreview();
         updateStats();
@@ -1240,7 +1272,7 @@
       function n1(v){ return Math.round(v * 10) / 10; }
 
       function buildSVG(){
-        ensureContrast();
+        checkContrast();
         var parts = [];
         parts.push('<?xml version="1.0" encoding="UTF-8"?>');
         parts.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + OUT + '" height="' + OUT + '" viewBox="0 0 ' + OUT + ' ' + OUT + '">');
@@ -1364,7 +1396,7 @@
         lines.push("newpath " + psPt(cx, cy) + " " + psNum(R * SCALE) + " 0 360 arc closepath fill");
       }
       function buildEPS(){
-        ensureContrast();
+        checkContrast();
         var lines = [];
         lines.push("%!PS-Adobe-3.0 EPSF-3.0");
         lines.push("%%Creator: Halftone Generator");
@@ -1923,7 +1955,7 @@
       var STOPWORDS = ("a an the of with on in and or to for me my please make create generate draw using use used " +
         "pattern patterns halftone dot dots style look looking background bg shape shaped element elements grid " +
         "colour color colors colours effect effects design from it is are be very really just via get " +
-        "some all over full whole into as at by that this nice beautiful cool want like give show one two three new " +
+        "some all over full whole into as at by that this nice beautiful cool want like give show one two three new feel feeling " +
         "different various inside within filled fill across around center centre middle edge edges side sides top " +
         "bottom left right thing things stuff way ways kind type sort set sets piece pieces mixed zones tunnel " +
         "no not without never too much").split(" ");
@@ -2068,7 +2100,7 @@
           [/\b(centre|center)\s+glow\b|\bglow\b/, "glow"],
           [/\bdiagonal\b/, "diagonal"],
           [/\blinear(\s+fade)?\b|\bfade\b/, "linear"],
-          [/\bwaves?\b/, "wave"],
+          [/\bwaves?\b|\bocean\b|\bsea\b/, "wave"],
           [/\brings\b/, "concentric"],
           [/\bimage\s+only\b/, "imageonly"],
           [/\bflat\b/, "flat"]
@@ -2154,12 +2186,33 @@
         // no jitter; gentle/soft → smaller, gentler dots; loose/tight/
         // close + the noun "spacing" itself → the grid pitch.
         if (eat(/\bcrisp\b|\bsharp\b/)){ if (cfg.spacing === undefined || cfg.spacing > 20) cfg.spacing = 20; chips.push("Crisp — tighter spacing"); }
-        if (eat(/\bclean\b|\bneat\b|\bsmooth\b/)){ if (cfg.effect === "jitter") delete cfg.effect; chips.push("Clean grid — regular, no jitter"); }
+        if (eat(/\bclean\b|\bneat\b|\bsmooth\b|\buniform\b|\beven\b|\bregular\b/)){ if (cfg.effect === "jitter") delete cfg.effect; chips.push("Clean grid — regular, no jitter"); }
         if (eat(/\bgentle\b/)){ if (cfg.max === undefined) cfg.max = 18; chips.push("Gentle — softer dots"); }
         if (eat(/\bsoft\b/)){ if (cfg.max === undefined) cfg.max = 16; if (cfg.density === undefined) cfg.density = 92; chips.push("Soft — smaller, gentler dots"); }
         if (eat(/\btight\s+spacing\b|\bclose\s+spacing\b/)){ cfg.spacing = 16; chips.push("Tight spacing"); }
         else if (eat(/\bloose\b/)){ if (cfg.spacing === undefined) cfg.spacing = 36; chips.push("Loose spacing"); }
+        if (eat(/\btight\b/)){ if (cfg.spacing === undefined) cfg.spacing = 16; chips.push("Tight spacing"); }
         eat(/\bspacing\b/); // the noun itself names the pitch parameter — understood, not a mystery word
+
+        // More everyday finish words: vintage/retro name the classic
+        // print feel (slightly wider pitch, gentler density); airy names
+        // a wide, light spacing; "fading" names a size falloff — the
+        // linear fade when no other field was chosen, otherwise a
+        // modifier of the field already chosen.
+        if (eat(/\bvintage\b|\bretro\b|\bold[-\s]?school\b|\bclassic\b/)){
+          if (cfg.spacing === undefined) cfg.spacing = 28;
+          if (cfg.density === undefined) cfg.density = 95;
+          chips.push("Vintage — classic print feel");
+        }
+        if (eat(/\bairy\b/)){
+          if (cfg.spacing === undefined) cfg.spacing = 34;
+          if (cfg.density === undefined) cfg.density = 90;
+          chips.push("Airy — wide, light spacing");
+        }
+        if (eat(/\bfading\b/)){
+          if (cfg.effect === undefined){ cfg.effect = "linear"; chips.push("Linear Fade"); }
+          else chips.push("Fading — size falloff");
+        }
 
         // Invert / offset
         if (eat(/\binvert(ed)?\b|\bnegative\b/)){ cfg.invert = true; chips.push("Inverted"); }
