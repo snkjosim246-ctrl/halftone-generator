@@ -347,6 +347,14 @@
             <p class="export-note">API key is set once in Jasim Studio.</p>
           </div>
           <p class="prompt-status" id="promptStatus" role="status"></p>
+          <div style="margin-top:14px;">
+            <div class="ctl-head"><label for="refineText">🔧 Refine — change one thing, keep the rest</label></div>
+            <textarea id="refineText" rows="2" placeholder="e.g. teal — or: angle 30 — or: dense" style="width:100%;"></textarea>
+            <button type="button" class="btn" id="refineGo" style="width:100%;margin-top:8px;">Refine this design</button>
+            <div class="parse-chips" id="refineChips" aria-live="polite"></div>
+            <p class="prompt-status" id="refineStatus" role="status"></p>
+            <p class="hint">Refine edits the CURRENT pattern: only the aspects you name change — shape, effect, seed and everything else stay exactly as they are.</p>
+          </div>
         </section>
 
         <section aria-labelledby="h-gentweak">
@@ -487,6 +495,14 @@
               <button type="button" data-bg="black" aria-pressed="false">Black</button>
             </div>
           </div>
+          <div class="ctl">
+            <div class="ctl-head"><label for="bgPicker">Custom background — any colour</label></div>
+            <div class="color-row">
+              <input type="color" id="bgPicker" value="#ffffff" aria-label="Custom background colour picker" />
+              <input type="text" id="bgText" value="#ffffff" spellcheck="false" aria-label="Custom background colour hex value" />
+            </div>
+            <p class="hint" style="margin-top:6px;">Picking or typing any colour switches the background to Custom. The three buttons above are just the common examples. In a prompt you can also write “background #123abc”.</p>
+          </div>
         </section>
 
       </aside>
@@ -561,8 +577,11 @@
               <option value="2000">2000 px</option>
               <option value="3000">3000 px</option>
               <option value="4000" selected>4000 px</option>
+              <option value="custom">Custom size…</option>
             </select>
+            <input type="number" id="pngCustom" min="100" max="8000" step="1" value="5000" hidden aria-label="Custom PNG size in pixels" style="width:110px;" />
           </div>
+          <p class="export-note" id="pngCustomNote" hidden>Any square size from 100 to 8000 px — the top end is a browser canvas-memory limit, not an app cap. SVG/EPS are vector and scale to any size.</p>
           <div class="field">
             <label for="exportName">File name</label>
             <input type="text" id="exportName" value="halftone-dot-pattern" spellcheck="false" />
@@ -597,7 +616,8 @@
         dot: "circle",          // circle | square | triangle | hexagon | cross | ring | half | dash
         offset: true, invert: false,
         color: "#111111",
-        bg: "transparent",      // transparent | white | black
+        bg: "transparent",      // transparent | white | black | custom (any hex in bgColor)
+        bgColor: "#ffffff",     // exact background colour when bg === "custom"
         tunnel: null,           // null | "dash" | "square" | "mixed"  (square-ring tunnel field)
         seed: 7                 // seed for jitter scatter — same seed, same scatter
       };
@@ -1026,8 +1046,8 @@
       }
       function drawPreview(){
         pctx.clearRect(0, 0, SIZE, SIZE);
-        if (state.bg === "white"){ pctx.fillStyle = "#ffffff"; pctx.fillRect(0, 0, SIZE, SIZE); }
-        else if (state.bg === "black"){ pctx.fillStyle = "#000000"; pctx.fillRect(0, 0, SIZE, SIZE); }
+        var pbf = bgFill();
+        if (pbf){ pctx.fillStyle = pbf; pctx.fillRect(0, 0, SIZE, SIZE); }
         frame.classList.toggle("checker", state.bg === "transparent");
         paintElements(pctx, 1);
         document.getElementById("emptyNote").classList.toggle("show", state.source === "image" && !imageLoaded);
@@ -1114,8 +1134,8 @@
           var c = document.createElement("canvas");
           c.width = 220; c.height = 220;
           var x = c.getContext("2d");
-          if (state.bg === "white"){ x.fillStyle = "#ffffff"; x.fillRect(0, 0, 220, 220); }
-          else if (state.bg === "black"){ x.fillStyle = "#000000"; x.fillRect(0, 0, 220, 220); }
+          var vbf = bgFill();
+          if (vbf){ x.fillStyle = vbf; x.fillRect(0, 0, 220, 220); }
           paintElements(x, 220 / SIZE);
           variations.push({ label: sp.label, cfg: cfg, dots: vd, rings: vr });
           var fig = document.createElement("figure");
@@ -1148,6 +1168,15 @@
         return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
                         .replace(/"/g, "&quot;");
       }
+      function pngExportSize(){
+        var sel = document.getElementById("pngSize");
+        if (sel && sel.value === "custom"){
+          var v = parseInt(document.getElementById("pngCustom").value, 10);
+          if (isNaN(v)) v = 4000;
+          return Math.max(100, Math.min(8000, v));
+        }
+        return parseInt(sel ? sel.value : "4000", 10) || 4000;
+      }
       function slugify(s){
         var slug = String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
         return slug || "halftone";
@@ -1168,8 +1197,8 @@
         parts.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + OUT + '" height="' + OUT + '" viewBox="0 0 ' + OUT + ' ' + OUT + '">');
         parts.push("<title>" + escXml(titleText()) + "</title>");
         parts.push("<desc>" + escXml(descText()) + "</desc>");
-        if (state.bg === "white") parts.push('<rect width="' + OUT + '" height="' + OUT + '" fill="#ffffff"/>');
-        else if (state.bg === "black") parts.push('<rect width="' + OUT + '" height="' + OUT + '" fill="#000000"/>');
+        var sbf = bgFill();
+        if (sbf) parts.push('<rect width="' + OUT + '" height="' + OUT + '" fill="' + sbf + '"/>');
         parts.push('<g id="Halftone Dots" fill="' + state.color + '">');
         for (var i = 0; i < dots.length; i++) parts.push(svgElement(dots[i]));
         for (var j = 0; j < rings.length; j++){
@@ -1220,6 +1249,12 @@
         return '<circle cx="' + n1(cx) + '" cy="' + n1(cy) + '" r="' + n1(d / 2) + '"/>';
       }
 
+      function bgFill(){
+        if (state.bg === "white") return "#ffffff";
+        if (state.bg === "black") return "#000000";
+        if (state.bg === "custom") return state.bgColor || "#ffffff";
+        return null;
+      }
       function hexToRgb(hex){
         var h = String(hex).replace("#", "");
         if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
@@ -1286,8 +1321,10 @@
         lines.push("%%Title: " + psTitle(titleText()));
         lines.push("%%BoundingBox: 0 0 " + OUT + " " + OUT);
         lines.push("%%EndComments");
-        if (state.bg === "white" || state.bg === "black"){
-          var bc = state.bg === "white" ? "1.000 1.000 1.000" : "0.000 0.000 0.000";
+        var ebf = bgFill();
+        if (ebf){
+          var brgb = hexToRgb(ebf);
+          var bc = brgb[0].toFixed(3) + " " + brgb[1].toFixed(3) + " " + brgb[2].toFixed(3);
           lines.push(bc + " setrgbcolor");
           lines.push("newpath 0 0 moveto " + OUT + " 0 lineto " + OUT + " " + OUT + " lineto 0 " + OUT + " lineto closepath fill");
         }
@@ -1322,12 +1359,12 @@
         download(new Blob([buildEPS()], { type: "application/postscript" }), exportBaseName() + ".eps");
       });
       document.getElementById("dlPng").addEventListener("click", function(){
-        var size = parseInt(document.getElementById("pngSize").value, 10) || 4000;
+        var size = pngExportSize();
         var c = document.createElement("canvas");
         c.width = size; c.height = size;
         var ctx = c.getContext("2d");
-        if (state.bg === "white"){ ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, size, size); }
-        else if (state.bg === "black"){ ctx.fillStyle = "#000000"; ctx.fillRect(0, 0, size, size); }
+        var gbf = bgFill();
+        if (gbf){ ctx.fillStyle = gbf; ctx.fillRect(0, 0, size, size); }
         paintElements(ctx, size / SIZE);
         if (c.toBlob){
           c.toBlob(function(blob){ if (blob) download(blob, exportBaseName() + ".png"); }, "image/png");
@@ -1489,6 +1526,34 @@
         }
       });
 
+      var pngSizeSel = document.getElementById("pngSize");
+      if (pngSizeSel) pngSizeSel.addEventListener("change", function(){
+        var custom = pngSizeSel.value === "custom";
+        document.getElementById("pngCustom").hidden = !custom;
+        var note = document.getElementById("pngCustomNote"); if (note) note.hidden = !custom;
+      });
+      var bgPicker = document.getElementById("bgPicker");
+      var bgText = document.getElementById("bgText");
+      if (bgPicker) bgPicker.addEventListener("input", function(){
+        invalidatePromptChips();
+        state.bg = "custom"; state.bgColor = bgPicker.value;
+        if (bgText) bgText.value = bgPicker.value;
+        syncSeg("bgSeg", "bg", state.bg);
+        scheduleGenerate();
+      });
+      if (bgText) bgText.addEventListener("change", function(){
+        var v = bgText.value.trim();
+        if (/^#?[0-9a-fA-F]{6}$/.test(v)){
+          invalidatePromptChips();
+          if (v[0] !== "#") v = "#" + v;
+          state.bg = "custom"; state.bgColor = v.toLowerCase();
+          if (bgPicker) bgPicker.value = state.bgColor;
+          bgText.value = state.bgColor;
+          syncSeg("bgSeg", "bg", state.bg);
+          scheduleGenerate();
+        } else { bgText.value = state.bgColor; }
+      });
+
       /* ---------- presets ---------- */
       var PRESETS = [
         { name: "Sunburst Disc", cfg: { source:"shape", shape:"circle", effect:"radial", min:0, max:23, spacing:26, density:100, angle:0, dot:"circle", offset:true, invert:false, color:"#111111", bg:"transparent" } },
@@ -1534,6 +1599,9 @@
         document.getElementById("invertToggle").checked = state.invert;
         colorPicker.value = state.color;
         colorText.value = state.color;
+        var bgp = document.getElementById("bgPicker"), bgt = document.getElementById("bgText");
+        if (bgp) bgp.value = state.bgColor || "#ffffff";
+        if (bgt) bgt.value = state.bgColor || "#ffffff";
       }
 
       var presetGrid = document.getElementById("presetGrid");
@@ -1652,7 +1720,7 @@
       }
       function halftoneInstruction(userText){
         return "You set the controls of a halftone dot-pattern generator. From the user's description, reply with ONLY a JSON object with these fields:\n" +
-          "{\"shape\": one of circle|star|hexagon|cube|heart|wave|ring or null, \"effect\": one of radial|linear|wave|vignette|glow|diagonal|flat|imageonly|spiral|concentric|sunburst|perspective|diamond|hexgrid|contour|jitter, \"dotShape\": one of circle|square|triangle|hexagon|cross|ring|half|dash, \"tunnel\": one of dash|square|mixed or null, \"color\": \"#rrggbb\", \"background\": \"transparent\"|\"white\"|\"black\", \"minDot\": number 0-20, \"maxDot\": number 2-44, \"spacing\": number 9-60, \"density\": number 20-160, \"angle\": number 0-90, \"invert\": true or false, \"subject\": string or null, \"fallbackShape\": one of the shape ids}\n" +
+          "{\"shape\": one of circle|star|hexagon|cube|heart|wave|ring or null, \"effect\": one of radial|linear|wave|vignette|glow|diagonal|flat|imageonly|spiral|concentric|sunburst|perspective|diamond|hexgrid|contour|jitter, \"dotShape\": one of circle|square|triangle|hexagon|cross|ring|half|dash, \"tunnel\": one of dash|square|mixed or null, \"color\": \"#rrggbb\", \"background\": \"transparent\"|\"white\"|\"black\" or an exact \"#rrggbb\" for a custom background colour, \"minDot\": number 0-20, \"maxDot\": number 2-44, \"spacing\": number 9-60, \"density\": number 20-160, \"angle\": number 0-90, \"invert\": true or false, \"subject\": string or null, \"fallbackShape\": one of the shape ids}\n" +
           "Rules: if the user names a subject, object or creature (e.g. \"a cat\", \"an owl\", \"a fish\"), set \"subject\" to that short noun phrase, set \"shape\" to null, and set \"fallbackShape\" to the built-in shape closest to the subject. If the user names one of the built-in shapes instead, set \"shape\" and set \"subject\" to null and \"fallbackShape\" to that same shape. \"Fine, small, dense dots\" means small spacing and maxDot; \"big bold dots\" means larger spacing and maxDot. Convert colour words to hex. Default effect is \"flat\" when a subject is named and no effect is described.\n" +
           "User description: " + userText;
       }
@@ -1677,6 +1745,7 @@
           state.color = c.toLowerCase();
         }
         if (p.background === "transparent" || p.background === "white" || p.background === "black") state.bg = p.background;
+        else if (typeof p.background === "string" && /^#[0-9a-f]{6}$/i.test(p.background)){ state.bg = "custom"; state.bgColor = p.background.toLowerCase(); }
         state.min = clampNum(p.minDot, 0, 20, state.min);
         state.max = clampNum(p.maxDot, 2, 44, state.max);
         if (state.max <= state.min) state.max = Math.min(44, state.min + 2);
@@ -1821,11 +1890,17 @@
         var cfg = {}, chips = [];
         function eat(re){ var m = t.match(re); if (m) t = t.replace(re, " "); return m; }
 
+        // Custom background hex FIRST: "background #123abc" is a background,
+        // not the dot colour.
+        var bgHexM = eat(/\bbackground\s+(?:colour\s+|color\s+)?#([0-9a-f]{6})\b/) ||
+                     eat(/\bbg\s+#([0-9a-f]{6})\b/);
+        if (bgHexM){ cfg.bg = "custom"; cfg.bgColor = "#" + bgHexM[1]; chips.push("Background " + cfg.bgColor); }
         // #hex colour, angle, explicit seed
         var hexM = eat(/#([0-9a-f]{6})\b/);
         if (hexM){ cfg.color = "#" + hexM[1]; chips.push("Colour " + cfg.color); }
         var angM = eat(/(\d{1,3})\s*(°|deg|degrees|degree)\b/);
         if (angM){ cfg.angle = Math.max(0, Math.min(90, parseInt(angM[1], 10))); chips.push("Angle " + cfg.angle + "°"); }
+        if (!angM){ var ang2 = eat(/\bangle\s+(\d{1,3})\b/); if (ang2){ cfg.angle = Math.max(0, Math.min(90, parseInt(ang2[1], 10))); chips.push("Angle " + cfg.angle + "°"); } }
         var seedM = eat(/\bseed\s*(\d+)\b/);
         if (seedM){ cfg.seed = parseInt(seedM[1], 10); chips.push("Seed " + cfg.seed); }
 
@@ -1990,6 +2065,7 @@
         if (cfg.dot) state.dot = cfg.dot;
         if (cfg.color) state.color = cfg.color;
         if (cfg.bg) state.bg = cfg.bg;
+        if (cfg.bgColor) state.bgColor = cfg.bgColor;
         if (cfg.angle !== undefined) state.angle = cfg.angle;
         if (cfg.seed !== undefined) state.seed = cfg.seed;
         if (cfg.spacing !== undefined) state.spacing = cfg.spacing;
@@ -2059,6 +2135,38 @@
           setPromptStatus("None of those words are in the parser's vocabulary — see “Not understood” below, or try AI assist.", "err");
         }
         promptStatus.dataset.fromPrompt = "1";
+      });
+
+      /* ---------- refine: apply ONLY the named aspects onto current state ---------- */
+      var refineGoBtn = document.getElementById("refineGo");
+      if (refineGoBtn) refineGoBtn.addEventListener("click", function(){
+        var text = document.getElementById("refineText").value.trim();
+        var st = document.getElementById("refineStatus");
+        if (!text){ st.textContent = "Describe the change first — one aspect is enough, e.g. “teal”."; st.className = "prompt-status err"; return; }
+        var parsed = parsePrompt(text);
+        var cfg = parsed.cfg || {};
+        var snapshot = {};
+        for (var k in state) snapshot[k] = state[k];
+        applyParsed(cfg);
+        // Restore every aspect the refine did NOT name.
+        var named = {};
+        Object.keys(cfg).forEach(function(k){ if (cfg[k] !== undefined) named[k] = true; });
+        for (var key in snapshot){ if (!named[key]) state[key] = snapshot[key]; }
+        syncAllControls();
+        generate();
+        var box = document.getElementById("refineChips");
+        box.innerHTML = "";
+        if (parsed.chips.length){
+          var lab = document.createElement("span"); lab.className = "chip-label"; lab.textContent = "Refined:"; box.appendChild(lab);
+          parsed.chips.forEach(function(c){ var sp = document.createElement("span"); sp.className = "chip"; sp.textContent = c; box.appendChild(sp); });
+        }
+        if (parsed.notUnderstood && parsed.notUnderstood.length){
+          var u = document.createElement("span"); u.className = "chip unknown";
+          u.textContent = "Not understood: " + parsed.notUnderstood.join(", "); box.appendChild(u);
+        }
+        box.classList.toggle("show", parsed.chips.length > 0 || (parsed.notUnderstood || []).length > 0);
+        st.textContent = parsed.chips.length ? "Refined — only the named aspect(s) changed; everything else was kept." : "Nothing in that refine matched — the design is unchanged.";
+        st.className = "prompt-status " + (parsed.chips.length ? "ok" : "err");
       });
 
       /* ---------- testing API ---------- */
