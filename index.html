@@ -236,6 +236,8 @@
         background-position:0 0, 0 14px, 14px -14px, -14px 0;
       }
       canvas#preview{ display:block; width:100%; height:100%; }
+      .contrast-warn{ display:block; margin:12px auto 0; max-width:880px; width:100%; background:#fdecea; border:2px solid #c0392b; color:#8e2418; font-weight:700; font-size:13.5px; border-radius:8px; padding:10px 14px; text-align:center; }
+      .contrast-warn[hidden]{ display:none !important; }
       .empty-note{ display:none; margin:12px auto 0; max-width:880px; width:100%; color:#b3402a; font-size:13px; text-align:center; }
       .empty-note.show{ display:block; }
       .zoombar{
@@ -519,6 +521,7 @@
             <canvas id="preview" width="1000" height="1000" aria-label="Halftone preview"></canvas>
           </div>
         </div>
+        <p class="contrast-warn" id="contrastWarn" role="alert" hidden></p>
         <p class="empty-note" id="emptyNote">Image source selected, but no image is loaded yet — upload one from the Source panel.</p>
 
         <div class="zoombar" aria-label="Preview zoom">
@@ -949,7 +952,52 @@
         else computeGrid();
       }
 
+      /* ---------- CONTRAST GUARD ----------
+         An invisible pattern must be impossible to produce silently.
+         If the dot colour is (nearly) the background colour, the colour
+         is automatically switched to a clearly visible one and a loud
+         warning is shown. "Transparent" counts as white here: previews,
+         stock thumbnails and most viewers render transparency on white,
+         which is exactly how white dots became invisible before. */
+      function hexRgbArr(hex){
+        var h = String(hex || "").replace("#", "");
+        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        var n = parseInt(h, 16);
+        if (isNaN(n)) n = 0;
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+      function effectiveBgHex(){
+        if (state.bg === "black") return "#000000";
+        if (state.bg === "custom") return state.bgColor || "#ffffff";
+        return "#ffffff"; // white — and transparent, which displays on white
+      }
+      function colourDistance(a, b){
+        var x = hexRgbArr(a), y = hexRgbArr(b);
+        var dr = x[0] - y[0], dg = x[1] - y[1], db = x[2] - y[2];
+        return Math.sqrt(dr * dr + dg * dg + db * db);
+      }
+      function ensureContrast(){
+        var warn = document.getElementById("contrastWarn");
+        var bg = effectiveBgHex();
+        if (colourDistance(state.color, bg) >= 48){
+          if (warn) warn.hidden = true;
+          return false;
+        }
+        var old = state.color;
+        var repl = colourDistance("#111111", bg) >= colourDistance("#ffffff", bg) ? "#111111" : "#ffffff";
+        state.color = repl;
+        var cp = document.getElementById("colorPicker"), ct = document.getElementById("colorText");
+        if (cp) cp.value = repl;
+        if (ct) ct.value = repl;
+        if (warn){
+          warn.textContent = "⚠ Contrast guard: dot colour " + old + " is almost the same as the background (" + bg + ") — the pattern would be invisible. The dot colour was changed to " + repl + " automatically so the design stays visible.";
+          warn.hidden = false;
+        }
+        return true;
+      }
+
       function generate(){
+        ensureContrast();
         computeElements();
         drawPreview();
         updateStats();
@@ -1192,6 +1240,7 @@
       function n1(v){ return Math.round(v * 10) / 10; }
 
       function buildSVG(){
+        ensureContrast();
         var parts = [];
         parts.push('<?xml version="1.0" encoding="UTF-8"?>');
         parts.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + OUT + '" height="' + OUT + '" viewBox="0 0 ' + OUT + ' ' + OUT + '">');
@@ -1315,6 +1364,7 @@
         lines.push("newpath " + psPt(cx, cy) + " " + psNum(R * SCALE) + " 0 360 arc closepath fill");
       }
       function buildEPS(){
+        ensureContrast();
         var lines = [];
         lines.push("%!PS-Adobe-3.0 EPSF-3.0");
         lines.push("%%Creator: Halftone Generator");
@@ -1875,7 +1925,8 @@
         "colour color colors colours effect effects design from it is are be very really just via get " +
         "some all over full whole into as at by that this nice beautiful cool want like give show one two three new " +
         "different various inside within filled fill across around center centre middle edge edges side sides top " +
-        "bottom left right thing things stuff way ways kind type sort set sets piece pieces mixed zones tunnel").split(" ");
+        "bottom left right thing things stuff way ways kind type sort set sets piece pieces mixed zones tunnel " +
+        "no not without never too much").split(" ");
 
       function shadeHex(hex, mode){
         var n = parseInt(hex.slice(1), 16);
@@ -1889,6 +1940,60 @@
         var t = " " + String(rawText).toLowerCase().replace(/[^a-z0-9#°\s-]/g, " ") + " ";
         var cfg = {}, chips = [];
         function eat(re){ var m = t.match(re); if (m) t = t.replace(re, " "); return m; }
+
+        // Negations FIRST — "no X", "without X", "not X", "never X" EXCLUDE X.
+        // The negated phrase is removed from the text before any positive
+        // rule runs, so a negated colour / background / shape / effect can
+        // never be applied (this is the "no white" → white-dots bug fix).
+        var excludedColors = {}, excludedFx = {}, excludedDots = {}, excludedShapes = {}, negatedColor = false;
+        (function(){
+          var FXW = { radial:"radial", burst:"radial", spiral:"spiral", swirl:"spiral", wave:"wave", waves:"wave", jitter:"jitter", scatter:"jitter", scattered:"jitter", scattering:"jitter", random:"jitter", glow:"glow", vignette:"vignette", diagonal:"diagonal", linear:"linear", fade:"linear", flat:"flat", concentric:"concentric", rings:"concentric", sunburst:"sunburst", rays:"sunburst", perspective:"perspective", diamond:"diamond", honeycomb:"hexgrid", contour:"contour" };
+          var DOTW = { circle:"circle", circles:"circle", square:"square", squares:"square", triangle:"triangle", triangles:"triangle", hexagon:"hexagon", hexagons:"hexagon", cross:"cross", crosses:"cross", dash:"dash", dashes:"dash", lines:"dash", stripes:"dash" };
+          var SHAPE_W = { heart:"heart", hearts:"heart", star:"star", stars:"star", cube:"cube", cubes:"cube" };
+          var names = Object.keys(COLOR_WORDS).sort(function(a, b){ return b.length - a.length; });
+          var negRe = /\b(no|without|not|never|avoid|excluding)\s+/;
+          var guardN = 0, nm;
+          while ((nm = t.match(negRe)) && guardN++ < 12){
+            var start = nm.index, after = start + nm[0].length;
+            var tail = t.slice(after);
+            var consumed = 0, label = null;
+            var bm = tail.match(/^(white|black|transparent)\s+(background|bg)\b/);
+            var hm = tail.match(/^#([0-9a-f]{6})\b/);
+            var gm = tail.match(/^hex\s+grid\b/);
+            var w1 = (tail.match(/^([a-z]+)\b/) || [])[1] || "";
+            if (bm){
+              consumed = bm[0].length;
+              if (bm[1] !== "transparent" && cfg.bg === undefined) cfg.bg = "transparent";
+              label = "No " + bm[1] + " background (excluded)";
+            } else if (hm){
+              consumed = hm[0].length;
+              excludedColors["#" + hm[1]] = true; negatedColor = true;
+              label = "Excluded colour #" + hm[1];
+            } else if (gm){
+              consumed = gm[0].length; excludedFx.hexgrid = true; label = "Excluded: hex grid";
+            } else {
+              var cFound = false;
+              for (var ci2 = 0; ci2 < names.length; ci2++){
+                var nmn = names[ci2];
+                var cm2 = tail.match(new RegExp("^((?:dark|light)\\s+)?" + nmn + "\\b"));
+                if (cm2){ consumed = cm2[0].length; excludedColors[nmn] = true; negatedColor = true; label = "Excluded colour: " + nmn; cFound = true; break; }
+              }
+              if (!cFound){
+                if (w1 === "ring"){ consumed = w1.length; excludedShapes.ring = true; excludedDots.ring = true; label = "Excluded: ring"; }
+                else if (FXW[w1]){ consumed = w1.length; excludedFx[FXW[w1]] = true; label = "Excluded effect: " + w1; }
+                else if (DOTW[w1]){ consumed = w1.length; excludedDots[DOTW[w1]] = true; label = "Excluded dots: " + w1; }
+                else if (SHAPE_W[w1]){ consumed = w1.length; excludedShapes[SHAPE_W[w1]] = true; label = "Excluded shape: " + w1; }
+                else if (w1 === "offset"){ consumed = w1.length; cfg.offset = false; label = "No offset — aligned grid"; }
+                else if (w1 === "invert" || w1 === "inverted" || w1 === "negative"){ consumed = w1.length; cfg.invert = false; label = "Not inverted"; }
+                else if (w1 === "tunnel"){ consumed = w1.length; label = "No tunnel (excluded)"; }
+                else if (w1 === "gradient"){ consumed = w1.length; label = "No gradient (excluded)"; }
+                else if (w1 === "background" || w1 === "bg"){ consumed = w1.length; if (cfg.bg === undefined) cfg.bg = "transparent"; label = "No background — transparent"; }
+              }
+            }
+            if (label) chips.push(label);
+            t = t.slice(0, start) + " " + t.slice(after + consumed);
+          }
+        })();
 
         // Custom background hex FIRST: "background #123abc" is a background,
         // not the dot colour.
@@ -1922,8 +2027,8 @@
         }
 
         // Element with explicit context (before source shapes, so "hexagon dots" is an element)
-        if (eat(/\bhexagon(al)?\s+(dots|elements)\b/)){ cfg.dot = "hexagon"; chips.push("Hexagons"); }
-        else if (eat(/\bring\s+dots\b/)){ cfg.dot = "ring"; chips.push("Ring dots"); }
+        if (eat(/\bhexagon(al)?\s+(dots|elements)\b/)){ if (!excludedDots.hexagon){ cfg.dot = "hexagon"; chips.push("Hexagons"); } }
+        else if (eat(/\bring\s+dots\b/)){ if (!excludedDots.ring){ cfg.dot = "ring"; chips.push("Ring dots"); } }
 
         // Source: full-field gradient, or the uploaded photo
         if (eat(/\bgradient\b/)){ cfg.source = "gradient"; chips.push("Gradient (full field)"); }
@@ -1938,6 +2043,14 @@
         else if (eat(/\bdisc\b|\bcircle\s+shape\b/)){ cfg.source = "shape"; cfg.shape = "circle"; chips.push("Circle shape"); }
         else if (eat(/\bring\s+shape\b|\bring\b/)){ cfg.source = "shape"; cfg.shape = "ring"; chips.push("Ring shape"); }
         else if (eat(/\bhexagons?\b/) && !cfg.dot){ cfg.source = "shape"; cfg.shape = "hexagon"; chips.push("Hexagon shape"); }
+
+        // A negated shape wins over a positive mention of the same shape.
+        if (cfg.shape && excludedShapes[cfg.shape]){
+          var slx = SHAPE_LABELS[cfg.shape], cix = chips.indexOf(slx);
+          if (cix >= 0) chips.splice(cix, 1);
+          delete cfg.shape;
+          if (cfg.source === "shape") delete cfg.source;
+        }
 
         // Fields / effects — first match wins. Synonyms included:
         // rings → concentric, swirl → spiral, rays → sunburst, burst → radial.
@@ -1961,7 +2074,15 @@
           [/\bflat\b/, "flat"]
         ];
         for (var ei = 0; ei < effRules.length; ei++){
-          if (eat(effRules[ei][0])){ cfg.effect = effRules[ei][1]; chips.push(EFFECT_LABELS[cfg.effect]); break; }
+          if (eat(effRules[ei][0])){
+            if (excludedFx[effRules[ei][1]]){
+              // Negated earlier — never apply; also swallow any synonym
+              // of the same effect left elsewhere in the prompt.
+              t = t.replace(new RegExp(effRules[ei][0].source, "g"), " ");
+              continue;
+            }
+            cfg.effect = effRules[ei][1]; chips.push(EFFECT_LABELS[cfg.effect]); break;
+          }
         }
 
         // Element shapes — synonyms: balls → circles, blocks → squares,
@@ -1977,7 +2098,7 @@
           else if (eat(/\bdash(es)?\b|\blines?\b|\bstripes?\b/)){ dotVal = "dash"; dotLabel = "Dashes"; }
           else if (eat(/\bsquares?\b|\bblocks?\b/)){ dotVal = "square"; dotLabel = "Square dots"; }
           else if (eat(/\bcircles?\b|\bballs?\b|\bround\b/)){ dotVal = "circle"; dotLabel = "Circle dots"; }
-          if (dotVal && !cfg.tunnel){ cfg.dot = dotVal; chips.push(dotLabel); }
+          if (dotVal && !cfg.tunnel && !excludedDots[dotVal]){ cfg.dot = dotVal; chips.push(dotLabel); }
         }
 
         // Colour words (first one wins; dark/light shades supported)
@@ -1986,7 +2107,9 @@
           var nm = names[ci];
           var cm = eat(new RegExp("\\b(dark|light)\\s+" + nm + "\\b")) || eat(new RegExp("\\b" + nm + "\\b"));
           if (cm){
-            if (!cfg.color){
+            if (excludedColors[nm] || excludedColors[COLOR_WORDS[nm]]){
+              // This colour was negated ("no white") — never apply it.
+            } else if (!cfg.color){
               cfg.color = cm[1] ? shadeHex(COLOR_WORDS[nm], cm[1]) : COLOR_WORDS[nm];
               chips.push("Colour " + (cm[1] ? cm[1] + " " : "") + nm + " " + cfg.color);
             }
@@ -1994,15 +2117,49 @@
           }
         }
 
+        // Shade words on their own: "dark dots" names the dot shade even
+        // with no colour word; "deep purple" / "purple, dark" darken the
+        // colour already chosen; "light" lightens it (or is a light grey).
+        if (eat(/\bdeep\b/) && cfg.color){ cfg.color = shadeHex(cfg.color, "dark"); chips.push("Deep shade " + cfg.color); }
+        if (eat(/\bdark\b/)){
+          if (cfg.color){ cfg.color = shadeHex(cfg.color, "dark"); chips.push("Dark shade " + cfg.color); }
+          else { cfg.color = "#1a1a1a"; chips.push("Dark dots #1a1a1a"); }
+        }
+        if (eat(/\blight\b/)){
+          if (cfg.color){ cfg.color = shadeHex(cfg.color, "light"); chips.push("Light shade " + cfg.color); }
+          else { cfg.color = "#b9c2cf"; chips.push("Light dots #b9c2cf"); }
+        }
+
+        // If the only colour named was negated ("no white") and no other
+        // colour or shade replaced it, fall back to a visible near-black
+        // and SAY so — never silently keep an invisible colour.
+        if (negatedColor && !cfg.color){
+          cfg.color = "#111111";
+          chips.push("Colour fallback near-black #111111 — the negated colour was not used");
+        }
+
         // Size / density words
         if (eat(/\bvery\s+dense\b/)){ cfg.spacing = 12; cfg.density = 120; chips.push("Very dense"); }
         else if (eat(/\bdense\b|\bfine\b|\bdetailed\b/)){ cfg.spacing = 17; cfg.density = 112; chips.push("Dense"); }
         if (eat(/\bsparse\b|\bspread\s+out\b|\bwide\s+spacing\b/)){ cfg.spacing = 36; chips.push("Sparse"); }
         if (eat(/\bcoarse\b/)){ cfg.spacing = 34; chips.push("Coarse"); }
-        if (eat(/\bbig\b|\blarge\b|\bhuge\b|\bbold\b/)){ cfg.max = 36; cfg.min = 5; chips.push("Big dots"); }
+        if (eat(/\bbig\b|\bbigger\b|\blarge\b|\bhuge\b|\bbold\b/)){ cfg.max = 36; cfg.min = 5; chips.push("Big dots"); }
         else if (eat(/\bsmall\b|\btiny\b/)){ cfg.max = 13; chips.push("Small dots"); }
         if (eat(/\bthick\b/)){ if (cfg.max === undefined) cfg.max = 30; chips.push("Thick"); }
         else if (eat(/\bthin\b/)){ if (cfg.max === undefined) cfg.max = 14; chips.push("Thin"); }
+
+        // Finish / spacing vocabulary — everyday descriptive words that
+        // name a mappable parameter must be understood:
+        // crisp/sharp → tighter pitch; clean/neat/smooth → regular grid,
+        // no jitter; gentle/soft → smaller, gentler dots; loose/tight/
+        // close + the noun "spacing" itself → the grid pitch.
+        if (eat(/\bcrisp\b|\bsharp\b/)){ if (cfg.spacing === undefined || cfg.spacing > 20) cfg.spacing = 20; chips.push("Crisp — tighter spacing"); }
+        if (eat(/\bclean\b|\bneat\b|\bsmooth\b/)){ if (cfg.effect === "jitter") delete cfg.effect; chips.push("Clean grid — regular, no jitter"); }
+        if (eat(/\bgentle\b/)){ if (cfg.max === undefined) cfg.max = 18; chips.push("Gentle — softer dots"); }
+        if (eat(/\bsoft\b/)){ if (cfg.max === undefined) cfg.max = 16; if (cfg.density === undefined) cfg.density = 92; chips.push("Soft — smaller, gentler dots"); }
+        if (eat(/\btight\s+spacing\b|\bclose\s+spacing\b/)){ cfg.spacing = 16; chips.push("Tight spacing"); }
+        else if (eat(/\bloose\b/)){ if (cfg.spacing === undefined) cfg.spacing = 36; chips.push("Loose spacing"); }
+        eat(/\bspacing\b/); // the noun itself names the pitch parameter — understood, not a mystery word
 
         // Invert / offset
         if (eat(/\binvert(ed)?\b|\bnegative\b/)){ cfg.invert = true; chips.push("Inverted"); }
@@ -2037,6 +2194,7 @@
         ];
         SYNONYMS.forEach(function(s){
           if (s[0].test(t)){
+            if (s[1] === "effect" && excludedFx[s[2]]){ eat(new RegExp(s[0].source, "g")); return; }
             if (cfg[s[1]] === undefined && !(s[1] === "dot" && cfg.tunnel)){
               cfg[s[1]] = s[2];
               chips.push(s[1] === "effect" ? EFFECT_LABELS[s[2]] : ELEMENT_LABELS[s[2]]);
