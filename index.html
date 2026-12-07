@@ -347,7 +347,7 @@
           <button type="button" class="btn primary" id="promptGo" style="width:100%">Generate from prompt</button>
           <div class="parse-chips" id="parseChips" aria-live="polite"></div>
           <button type="button" class="btn ai" id="aiGo">AI assist (optional) — subjects &amp; tricky phrases</button>
-          <p class="export-note">The prompt is read by a built-in rule parser — no AI model, no key, no network — so the same words always give the same pattern. AI assist is only for naming a subject (e.g. “a cat”) or phrases the parser cannot read.</p>
+          <p class="export-note">The prompt is read by a built-in rule parser that COMPOSES the field from your words — size progressions, density gradients and two-colour placement included — so the same words always give the same pattern. Named subjects (a cat, a tree, a coffee cup…) become dot-formed silhouettes: built-in ones are drawn locally; a subject outside the library is drawn on demand with the shared Gemini key and validated — never silently replaced by a different subject.</p>
           <div id="promptKeyRow" hidden style="margin-top:10px">
             <p class="export-note">API key is set once in Jasim Studio.</p>
           </div>
@@ -381,6 +381,17 @@
                 <button type="button" data-shape="heart" aria-pressed="false">Heart</button>
                 <button type="button" data-shape="wave" aria-pressed="false">Wave Band</button>
                 <button type="button" data-shape="ring" aria-pressed="false">Ring</button>
+                <button type="button" data-shape="cat" aria-pressed="false">Cat</button>
+                <button type="button" data-shape="tree" aria-pressed="false">Tree</button>
+                <button type="button" data-shape="cup" aria-pressed="false">Coffee Cup</button>
+                <button type="button" data-shape="owl" aria-pressed="false">Owl</button>
+                <button type="button" data-shape="fish" aria-pressed="false">Fish</button>
+                <button type="button" data-shape="bird" aria-pressed="false">Bird</button>
+                <button type="button" data-shape="flower" aria-pressed="false">Flower</button>
+                <button type="button" data-shape="butterfly" aria-pressed="false">Butterfly</button>
+                <button type="button" data-shape="dog" aria-pressed="false">Dog</button>
+                <button type="button" data-shape="apple" aria-pressed="false">Apple</button>
+                <button type="button" data-shape="leaf" aria-pressed="false">Leaf</button>
               </div>
             </div>
             <div class="sub-block" id="imageBlock" hidden>
@@ -631,9 +642,20 @@
         bg: "transparent",      // transparent | white | black | custom (any hex in bgColor)
         bgColor: "#ffffff",     // exact background colour when bg === "custom"
         tunnel: null,           // null | "dash" | "square" | "mixed"  (square-ring tunnel field)
-        seed: 7                 // seed for jitter scatter — same seed, same scatter
+        seed: 7,                // seed for jitter scatter — same seed, same scatter
+        // --- composed field (Phase-1 rebuild): the prompt's own words
+        // shape the field, they do not merely pick a preset ---
+        color2: null,           // second dot colour (two-colour prompts) or null
+        colorMode: null,        // arms | rings | sectors | alternate — how color2 is placed
+        sizeGrad: null,         // centre-big | centre-small | bottom-big | top-big | left-big | right-big
+        densGrad: null,         // bottom | top | left | right | centre | edges — where dots are densest
+        subjectName: null,      // named silhouette subject of the current design, if any
+        subjectFailed: false    // true when a named subject could not be drawn (honest placeholder)
       };
+      var DEFAULT_STATE = {};
+      for (var _dk in state) DEFAULT_STATE[_dk] = state[_dk];
 
+      var SUBJECT_SHAPES = { cat:1, dog:1, owl:1, fish:1, bird:1, tree:1, flower:1, butterfly:1, apple:1, leaf:1, cup:1, custom:1 };
       var dots = [];            // {x, y, d, rot, k} in working units; k = element kind (defaults to state.dot)
       var rings = [];           // tunnel centre outlines: {half, sw} in working units
 
@@ -648,6 +670,7 @@
       var imageLoaded = false;
       var maskDirty = true, imgDirty = false;
       var customPath = null;      // AI-drawn subject silhouette (SVG path data, 0..1000 space)
+      var customPaths = [];       // ALL paths of a Gemini-drawn subject silhouette (0..1000 space)
 
       function readLuminance(canvas, usePhotoLuma){
         var ctx = canvas.getContext("2d");
@@ -731,6 +754,127 @@
             ctx.lineTo(x2, midY + half + amp * Math.sin((x2 / per) * Math.PI * 2));
           }
           ctx.closePath(); ctx.fill();
+        } else if (name === "cat"){
+          // Sitting cat, front view: pointed ears, round head, oval body,
+          // front paws and a tail curling round the base.
+          ctx.strokeStyle = "#fff"; ctx.lineCap = "round"; ctx.lineWidth = 62;
+          ctx.beginPath(); ctx.moveTo(636, 852); ctx.bezierCurveTo(800, 852, 862, 752, 816, 656); ctx.stroke();
+          ctx.beginPath(); ctx.ellipse(500, 692, 204, 224, 0, 0, Math.PI * 2); ctx.fill();
+          poly(ctx, [[376,332],[402,158],[488,266]]);
+          poly(ctx, [[624,332],[598,158],[512,266]]);
+          ctx.beginPath(); ctx.arc(500, 374, 152, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(424, 898, 64, 30, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(576, 898, 64, 30, 0, 0, Math.PI * 2); ctx.fill();
+        } else if (name === "dog"){
+          // Sitting dog: floppy ears, round head with a snout, oval body, paws, tail.
+          ctx.strokeStyle = "#fff"; ctx.lineCap = "round"; ctx.lineWidth = 58;
+          ctx.beginPath(); ctx.moveTo(640, 856); ctx.bezierCurveTo(786, 856, 848, 766, 812, 676); ctx.stroke();
+          ctx.beginPath(); ctx.ellipse(500, 696, 200, 220, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(500, 368, 150, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(356, 402, 54, 138, 0.22, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(644, 402, 54, 138, -0.22, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(500, 452, 80, 58, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(424, 898, 64, 30, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(576, 898, 64, 30, 0, 0, Math.PI * 2); ctx.fill();
+        } else if (name === "tree"){
+          // Tree: a cluster of round canopy blobs over a tapered trunk.
+          poly(ctx, [[470,520],[530,520],[544,912],[456,912]]);
+          poly(ctx, [[486,600],[392,486],[424,462],[492,556]]);
+          poly(ctx, [[514,600],[608,486],[576,462],[508,556]]);
+          ctx.beginPath(); ctx.arc(500, 322, 172, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(360, 448, 126, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(640, 448, 126, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(500, 478, 148, 0, Math.PI * 2); ctx.fill();
+        } else if (name === "cup"){
+          // Coffee cup: steam, a tapered mug, a handle and a saucer.
+          ctx.strokeStyle = "#fff"; ctx.lineCap = "round"; ctx.lineWidth = 34;
+          ctx.beginPath(); ctx.moveTo(428, 288); ctx.bezierCurveTo(392, 226, 464, 196, 428, 128); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(572, 288); ctx.bezierCurveTo(536, 226, 608, 196, 572, 128); ctx.stroke();
+          ctx.lineWidth = 58;
+          ctx.beginPath(); ctx.arc(724, 566, 94, -1.15, 1.15); ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(296, 336); ctx.lineTo(704, 336); ctx.lineTo(678, 788);
+          ctx.quadraticCurveTo(672, 856, 606, 856); ctx.lineTo(394, 856);
+          ctx.quadraticCurveTo(328, 856, 322, 788); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(500, 902, 272, 36, 0, 0, Math.PI * 2); ctx.fill();
+        } else if (name === "owl"){
+          // Owl: plump body, ear tufts, two dark eye discs cut out of the mask.
+          ctx.beginPath(); ctx.ellipse(500, 566, 202, 306, 0, 0, Math.PI * 2); ctx.fill();
+          poly(ctx, [[350,272],[326,138],[442,216]]);
+          poly(ctx, [[650,272],[674,138],[558,216]]);
+          ctx.beginPath(); ctx.arc(500, 330, 168, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#000";
+          ctx.beginPath(); ctx.arc(438, 344, 36, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(562, 344, 36, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#fff";
+        } else if (name === "fish"){
+          // Fish: a leaf-shaped body, a triangular tail, one dark eye.
+          poly(ctx, [[726,500],[894,348],[894,652]]);
+          ctx.beginPath();
+          ctx.moveTo(128, 500);
+          ctx.bezierCurveTo(300, 322, 560, 292, 748, 500);
+          ctx.bezierCurveTo(560, 708, 300, 678, 128, 500);
+          ctx.fill();
+          ctx.fillStyle = "#000";
+          ctx.beginPath(); ctx.arc(268, 462, 26, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#fff";
+        } else if (name === "bird"){
+          // Bird: round body, head, pointed beak, fanned tail, one wing.
+          poly(ctx, [[252,596],[108,724],[318,716]]);
+          ctx.save(); ctx.translate(452, 566); ctx.rotate(-0.32);
+          ctx.beginPath(); ctx.ellipse(0, 0, 238, 168, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          ctx.beginPath(); ctx.arc(648, 336, 112, 0, Math.PI * 2); ctx.fill();
+          poly(ctx, [[742,316],[852,352],[742,392]]);
+          ctx.save(); ctx.translate(430, 576); ctx.rotate(-0.5);
+          ctx.beginPath(); ctx.ellipse(0, 0, 138, 68, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        } else if (name === "flower"){
+          // Flower: six petals around a centre, a stem and one leaf.
+          poly(ctx, [[487,500],[513,500],[513,922],[487,922]]);
+          ctx.beginPath();
+          ctx.moveTo(500, 700);
+          ctx.bezierCurveTo(392, 700, 330, 640, 322, 556);
+          ctx.bezierCurveTo(420, 548, 486, 602, 500, 700);
+          ctx.fill();
+          for (var pi = 0; pi < 6; pi++){
+            ctx.save(); ctx.translate(500, 322); ctx.rotate(pi * Math.PI / 3);
+            ctx.beginPath(); ctx.ellipse(0, -128, 64, 112, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+          ctx.beginPath(); ctx.arc(500, 322, 82, 0, Math.PI * 2); ctx.fill();
+        } else if (name === "butterfly"){
+          // Butterfly: four wings, a slim body and two antennae.
+          ctx.strokeStyle = "#fff"; ctx.lineCap = "round"; ctx.lineWidth = 20;
+          ctx.beginPath(); ctx.moveTo(478, 300); ctx.quadraticCurveTo(420, 196, 348, 168); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(522, 300); ctx.quadraticCurveTo(580, 196, 652, 168); ctx.stroke();
+          ctx.beginPath(); ctx.ellipse(326, 402, 152, 112, -0.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(674, 402, 152, 112, 0.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(344, 622, 128, 96, 0.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(656, 622, 128, 96, -0.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(500, 516, 38, 196, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(500, 296, 44, 0, Math.PI * 2); ctx.fill();
+        } else if (name === "apple"){
+          // Apple: two-lobed fruit, a stem and a leaf.
+          poly(ctx, [[490,276],[512,276],[526,164],[492,164]]);
+          ctx.save(); ctx.translate(592, 192); ctx.rotate(-0.5);
+          ctx.beginPath(); ctx.ellipse(0, 0, 86, 36, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          ctx.beginPath();
+          ctx.moveTo(500, 336);
+          ctx.bezierCurveTo(468, 268, 326, 238, 254, 332);
+          ctx.bezierCurveTo(172, 436, 234, 706, 330, 810);
+          ctx.bezierCurveTo(388, 872, 452, 834, 500, 834);
+          ctx.bezierCurveTo(548, 834, 612, 872, 670, 810);
+          ctx.bezierCurveTo(766, 706, 828, 436, 746, 332);
+          ctx.bezierCurveTo(674, 238, 532, 268, 500, 336);
+          ctx.fill();
+        } else if (name === "leaf"){
+          // Leaf: one pointed oval leaf with a short stem.
+          ctx.strokeStyle = "#fff"; ctx.lineCap = "round"; ctx.lineWidth = 26;
+          ctx.beginPath(); ctx.moveTo(500, 852); ctx.lineTo(500, 936); ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(500, 108);
+          ctx.bezierCurveTo(772, 232, 838, 528, 500, 868);
+          ctx.bezierCurveTo(162, 528, 228, 232, 500, 108);
+          ctx.fill();
         }
       }
 
@@ -818,16 +962,85 @@
         ctx.fillStyle = "#000";
         ctx.fillRect(0, 0, SIZE, SIZE);
         ctx.fillStyle = "#fff";
-        try { ctx.fill(new Path2D(customPath)); } catch (e) { /* validated before use */ }
+        var list = (customPaths && customPaths.length) ? customPaths : (customPath ? [customPath] : []);
+        for (var i = 0; i < list.length; i++){
+          try { ctx.fill(new Path2D(list[i])); } catch (e) { /* validated before use */ }
+        }
       }
 
       /* ---------- generation ---------- */
       // One grid point → one element (or none). Handles brightness, size,
       // the perspective falloff and the seeded jitter scatter.
+      /* ---------- composed field helpers ----------
+         The prompt's progression / density / colour-placement words are
+         evaluated per dot, so the field is COMPOSED from the words —
+         not a fixed preset the words merely selected. */
+      function coordHash(x, y){
+        var h = Math.sin(x * 12.9898 + y * 78.233 + state.seed * 0.913) * 43758.5453;
+        return h - Math.floor(h);
+      }
+      function sizeGradFactor(x, y){
+        var g = state.sizeGrad; if (!g) return 1;
+        var nx = x / SIZE, ny = y / SIZE;
+        var r = Math.min(1, Math.hypot(x - 500, y - 500) / 500);
+        var s;
+        switch (g){
+          case "centre-big": s = 1 - r; break;
+          case "centre-small": s = r; break;
+          case "bottom-big": s = ny; break;
+          case "top-big": s = 1 - ny; break;
+          case "right-big": s = nx; break;
+          case "left-big": s = 1 - nx; break;
+          default: return 1;
+        }
+        return 0.06 + 0.94 * s;
+      }
+      function densGradFactor(x, y){
+        var g = state.densGrad; if (!g) return 1;
+        var nx = x / SIZE, ny = y / SIZE;
+        var r = Math.min(1, Math.hypot(x - 500, y - 500) / 500);
+        switch (g){
+          case "bottom": return 1 - 0.80 * (1 - ny);
+          case "top": return 1 - 0.80 * ny;
+          case "right": return 1 - 0.80 * (1 - nx);
+          case "left": return 1 - 0.80 * nx;
+          case "centre": return 1 - 0.74 * r;
+          case "edges": return 0.24 + 0.76 * r;
+        }
+        return 1;
+      }
+      function dotColour(x, y, pitch){
+        if (!state.color2) return undefined;
+        var mode = state.colorMode || "alternate";
+        var ang = Math.atan2(y - 500, x - 500);
+        var dist = Math.hypot(x - 500, y - 500);
+        if (mode === "arms"){
+          // Colour follows the SAME arm phase as the spiral brightness field.
+          return Math.sin(ang * 3 + (dist / 500) * 9.0) >= 0 ? state.color : state.color2;
+        }
+        if (mode === "rings"){
+          return Math.floor(dist / (pitch * 2.2)) % 2 === 0 ? state.color : state.color2;
+        }
+        if (mode === "sectors"){
+          return Math.floor((ang + Math.PI) / (Math.PI / 6)) % 2 === 0 ? state.color : state.color2;
+        }
+        var gx = Math.round(x / pitch), gy = Math.round(y / pitch);
+        return (gx + gy) % 2 === 0 ? state.color : state.color2;
+      }
+
       function placeDot(out, x, y, rng, pitch){
         var b = brightness(x, y);
         if (b <= THRESH) return;
+        var df = 1;
+        if (state.densGrad){
+          df = densGradFactor(x, y);
+          if (coordHash(x, y) > df) return; // deterministic thinning toward the faded side
+        }
         var d = (state.min + (state.max - state.min) * b) * (state.density / 100);
+        if (state.sizeGrad){
+          d = (state.min + (state.max - state.min) * Math.max(b, 0.12)) * (state.density / 100) * sizeGradFactor(x, y);
+        }
+        if (state.densGrad) d *= 0.5 + 0.5 * df;
         if (state.effect === "perspective"){
           var pf = (y - 300) / 700;
           pf = pf < 0.06 ? 0.06 : (pf > 1 ? 1 : pf);
@@ -840,7 +1053,16 @@
           if (x < 0 || x > SIZE || y < 0 || y > SIZE) return;
         }
         if (d < 0.4) return;
-        out.push({ x: x, y: y, d: d, rot: state.angle * Math.PI / 180, k: state.dot });
+        // A dot-formed SILHOUETTE must stay readable: for subject masks
+        // (library art subjects + drawn subjects) a dot may not exceed
+        // the grid pitch, or neighbouring dots merge into a solid blob
+        // and the subject is lost. Geometric shapes keep the classic
+        // halftone behaviour (slight overlap in the bright zones).
+        if (state.source === "shape" && SUBJECT_SHAPES[state.shape] && d > pitch * 0.98) d = pitch * 0.98;
+        var rec = { x: x, y: y, d: d, rot: state.angle * Math.PI / 180, k: state.dot };
+        var cc = dotColour(x, y, pitch);
+        if (cc) rec.c = cc;
+        out.push(rec);
       }
 
       /* Tunnel field: elements on concentric square rings (Chebyshev
@@ -859,7 +1081,7 @@
         // the classic tunnel presets keep filling the whole square frame.
         var useMask = false, useImg = false;
         if (state.source === "shape" && state.shape !== "circle"){
-          if (state.shape === "custom" && customPath) drawCustomPath();
+          if (state.shape === "custom") drawCustomPath();
           else drawShape(state.shape);
           maskData = readLuminance(maskCanvas, false);
           maskDirty = false;
@@ -911,7 +1133,7 @@
       function computeGrid(){
         rings = [];
         if (state.source === "shape" && maskDirty){
-          if (state.shape === "custom" && customPath) drawCustomPath();
+          if (state.shape === "custom") drawCustomPath();
           else drawShape(state.shape);
           maskData = readLuminance(maskCanvas, false);
           maskDirty = false;
@@ -1066,24 +1288,35 @@
         ctx.fillStyle = state.color;
         ctx.strokeStyle = state.color;
         var i, dot, kind;
-        // Fast path: all circles in one path.
-        ctx.beginPath();
-        var anyCircle = false;
+        // Fast path: circles grouped by colour (one path per colour).
+        var circleGroups = {}, circleOrder = [];
         for (i = 0; i < dots.length; i++){
           dot = dots[i];
           if ((dot.k || state.dot) !== "circle") continue;
-          anyCircle = true;
-          var r = dot.d / 2 * scale;
-          ctx.moveTo(dot.x * scale + r, dot.y * scale);
-          ctx.arc(dot.x * scale, dot.y * scale, r, 0, Math.PI * 2);
+          var gc = dot.c || state.color;
+          if (!circleGroups[gc]){ circleGroups[gc] = []; circleOrder.push(gc); }
+          circleGroups[gc].push(dot);
         }
-        if (anyCircle) ctx.fill();
+        circleOrder.forEach(function(gc){
+          ctx.fillStyle = gc;
+          ctx.beginPath();
+          var list = circleGroups[gc];
+          for (var ci = 0; ci < list.length; ci++){
+            var cd = list[ci], r = cd.d / 2 * scale;
+            ctx.moveTo(cd.x * scale + r, cd.y * scale);
+            ctx.arc(cd.x * scale, cd.y * scale, r, 0, Math.PI * 2);
+          }
+          ctx.fill();
+        });
+        ctx.fillStyle = state.color;
         for (i = 0; i < dots.length; i++){
           dot = dots[i];
           kind = dot.k || state.dot;
           var cx = dot.x * scale, cy = dot.y * scale, d = dot.d * scale;
           if (kind === "circle"){ continue; }
-          else if (kind === "square"){
+          ctx.fillStyle = dot.c || state.color;
+          ctx.strokeStyle = dot.c || state.color;
+          if (kind === "square"){
             ctx.fillRect(cx - d / 2, cy - d / 2, d, d);
           }
           else if (kind === "ring"){
@@ -1118,6 +1351,7 @@
           }
         }
         // Tunnel centre outlines.
+        ctx.strokeStyle = state.color;
         for (i = 0; i < rings.length; i++){
           var rg = rings[i];
           ctx.lineWidth = rg.sw * scale;
@@ -1130,6 +1364,20 @@
         if (pbf){ pctx.fillStyle = pbf; pctx.fillRect(0, 0, SIZE, SIZE); }
         frame.classList.toggle("checker", state.bg === "transparent");
         paintElements(pctx, 1);
+        if (state.subjectFailed){
+          // Honest placeholder: the named subject could not be drawn, so
+          // its space stays EMPTY and labelled — never a substitute.
+          pctx.save();
+          pctx.strokeStyle = "#c2255c"; pctx.lineWidth = 3; pctx.setLineDash([14, 10]);
+          pctx.strokeRect(60, 60, SIZE - 120, SIZE - 120);
+          pctx.setLineDash([]);
+          pctx.fillStyle = "#c2255c"; pctx.textAlign = "center";
+          pctx.font = "600 34px system-ui, sans-serif";
+          pctx.fillText("Could not draw: " + (state.subjectName || "subject"), 500, 488);
+          pctx.font = "24px system-ui, sans-serif";
+          pctx.fillText("No substitute subject was used.", 500, 530);
+          pctx.restore();
+        }
         document.getElementById("emptyNote").classList.toggle("show", state.source === "image" && !imageLoaded);
       }
 
@@ -1280,15 +1528,27 @@
         parts.push("<desc>" + escXml(descText()) + "</desc>");
         var sbf = bgFill();
         if (sbf) parts.push('<rect width="' + OUT + '" height="' + OUT + '" fill="' + sbf + '"/>');
-        parts.push('<g id="Halftone Dots" fill="' + state.color + '">');
-        for (var i = 0; i < dots.length; i++) parts.push(svgElement(dots[i]));
-        for (var j = 0; j < rings.length; j++){
-          var rg = rings[j];
-          parts.push('<rect x="' + n1((500 - rg.half) * SCALE) + '" y="' + n1((500 - rg.half) * SCALE) +
-                     '" width="' + n1(rg.half * 2 * SCALE) + '" height="' + n1(rg.half * 2 * SCALE) +
-                     '" fill="none" stroke="' + state.color + '" stroke-width="' + n1(rg.sw * SCALE) + '"/>');
+        // Dots grouped by their (possibly per-dot) colour, in first-use order.
+        var colOrder = [], colGroups = {};
+        for (var i = 0; i < dots.length; i++){
+          var dc = dots[i].c || state.color;
+          if (!colGroups[dc]){ colGroups[dc] = []; colOrder.push(dc); }
+          colGroups[dc].push(dots[i]);
         }
-        parts.push("</g>");
+        if (!colOrder.length){ colOrder = [state.color]; colGroups[state.color] = []; }
+        colOrder.forEach(function(dc, gi){
+          parts.push('<g id="Halftone Dots' + (colOrder.length > 1 ? " " + (gi + 1) : "") + '" fill="' + dc + '">');
+          for (var di = 0; di < colGroups[dc].length; di++) parts.push(svgElement(colGroups[dc][di]));
+          if (gi === 0){
+            for (var j = 0; j < rings.length; j++){
+              var rg = rings[j];
+              parts.push('<rect x="' + n1((500 - rg.half) * SCALE) + '" y="' + n1((500 - rg.half) * SCALE) +
+                         '" width="' + n1(rg.half * 2 * SCALE) + '" height="' + n1(rg.half * 2 * SCALE) +
+                         '" fill="none" stroke="' + state.color + '" stroke-width="' + n1(rg.sw * SCALE) + '"/>');
+            }
+          }
+          parts.push("</g>");
+        });
         parts.push("</svg>");
         return parts.join("\n");
       }
@@ -1311,7 +1571,7 @@
         if (kind === "ring"){
           var sw = ringStrokeW(dot.d) * SCALE;
           return '<circle cx="' + n1(cx) + '" cy="' + n1(cy) + '" r="' + n1(Math.max(0.5, d / 2 - sw / 2)) +
-                 '" fill="none" stroke="' + state.color + '" stroke-width="' + n1(sw) + '"/>';
+                 '" fill="none" stroke="' + (dot.c || state.color) + '" stroke-width="' + n1(sw) + '"/>';
         }
         if (kind === "half"){
           var R = d / 2, rot = dot.rot || 0;
@@ -1410,9 +1670,20 @@
           lines.push(bc + " setrgbcolor");
           lines.push("newpath 0 0 moveto " + OUT + " 0 lineto " + OUT + " " + OUT + " lineto 0 " + OUT + " lineto closepath fill");
         }
-        var rgb = hexToRgb(state.color);
-        lines.push(rgb[0].toFixed(3) + " " + rgb[1].toFixed(3) + " " + rgb[2].toFixed(3) + " setrgbcolor");
-        for (var i = 0; i < dots.length; i++) epsElement(lines, dots[i]);
+        var eOrder = [], eGroups = {};
+        for (var i = 0; i < dots.length; i++){
+          var ec = dots[i].c || state.color;
+          if (!eGroups[ec]){ eGroups[ec] = []; eOrder.push(ec); }
+          eGroups[ec].push(dots[i]);
+        }
+        if (!eOrder.length){ eOrder = [state.color]; eGroups[state.color] = []; }
+        eOrder.forEach(function(ec){
+          var rgb = hexToRgb(ec);
+          lines.push(rgb[0].toFixed(3) + " " + rgb[1].toFixed(3) + " " + rgb[2].toFixed(3) + " setrgbcolor");
+          for (var ei2 = 0; ei2 < eGroups[ec].length; ei2++) epsElement(lines, eGroups[ec][ei2]);
+        });
+        var rgb0 = hexToRgb(state.color);
+        lines.push(rgb0[0].toFixed(3) + " " + rgb0[1].toFixed(3) + " " + rgb0[2].toFixed(3) + " setrgbcolor");
         for (var j = 0; j < rings.length; j++){
           var rg = rings[j];
           lines.push(psNum(rg.sw * SCALE) + " setlinewidth");
@@ -1818,6 +2089,7 @@
       function applyPromptParams(p){
         if (!p || typeof p !== "object") throw new Error("BADRESPONSE");
         state.tunnel = (typeof p.tunnel === "string" && TUNNELS.indexOf(p.tunnel) >= 0) ? p.tunnel : null;
+        state.color2 = null; state.colorMode = null; state.sizeGrad = null; state.densGrad = null; state.subjectFailed = false;
         if (typeof p.effect === "string" && EFFECTS.indexOf(p.effect) >= 0) state.effect = p.effect;
         if (typeof p.dotShape === "string" && ELEMENTS.indexOf(p.dotShape) >= 0) state.dot = p.dotShape;
         if (typeof p.seed === "number" && isFinite(p.seed)) state.seed = Math.round(p.seed);
@@ -1902,30 +2174,44 @@
             aiGo.disabled = false;
             return;
           }
-          var fallback = (typeof p.fallbackShape === "string" && SHAPES.indexOf(p.fallbackShape) >= 0) ? p.fallbackShape : "circle";
           setPromptStatus("Drawing the “" + subject + "” silhouette…", "");
           fetchSubjectPath(key, subject).then(function(d){
             return d ? d : fetchSubjectPath(key, subject); // one retry
           }).then(function(d){
             if (d){
               customPath = d;
+              customPaths = [d];
               state.source = "shape";
               state.shape = "custom";
+              state.subjectName = subject;
+              state.subjectFailed = false;
               customBtn.hidden = false;
               finishRender();
               setPromptStatus("Done — halftone built from an AI-drawn “" + subject + "” silhouette, with the other settings from your prompt.", "ok");
             } else {
+              // NEVER substitute a different shape for a named subject:
+              // the subject space stays empty, with a visible note.
+              customPaths = [];
+              customPath = null;
               state.source = "shape";
-              state.shape = fallback;
+              state.shape = "custom";
+              state.subjectName = subject;
+              state.subjectFailed = true;
+              customBtn.hidden = false;
               finishRender();
-              setPromptStatus("The AI could not draw a usable “" + subject + "” silhouette, so the closest built-in shape was used instead. All the other settings from your prompt were applied.", "err");
+              setPromptStatus("Could not draw a usable “" + subject + "” silhouette. No substitute shape was used — the subject space has been left empty. All the other settings from your prompt were applied.", "err");
             }
             aiGo.disabled = false;
           }).catch(function(err){
+            customPaths = [];
+            customPath = null;
             state.source = "shape";
-            state.shape = fallback;
+            state.shape = "custom";
+            state.subjectName = subject;
+            state.subjectFailed = true;
+            customBtn.hidden = false;
             finishRender();
-            setPromptStatus(promptError(err), "err");
+            setPromptStatus("Could not draw “" + subject + "” — " + promptError(err) + " No substitute shape was used; the subject space has been left empty.", "err");
             aiGo.disabled = false;
           });
         }).catch(function(err){
@@ -1940,7 +2226,7 @@
          the same prompt always produces the same pattern. Words the parser
          does not know are reported as "not understood", never dropped. */
       var EFFECT_LABELS = { radial:"Radial Burst", linear:"Linear Fade", wave:"Wave", vignette:"Vignette", glow:"Centre Glow", diagonal:"Diagonal", flat:"Flat Fill", imageonly:"Image Only", spiral:"Spiral", concentric:"Concentric Circles", sunburst:"Sunburst Rays", perspective:"Perspective Grid", diamond:"Diamond Grid", hexgrid:"Hex Grid", contour:"Contour Lines", jitter:"Jitter Scatter" };
-      var SHAPE_LABELS = { circle:"Circle shape", star:"Star shape", hexagon:"Hexagon shape", cube:"Cube shape", heart:"Heart shape", wave:"Wave Band shape", ring:"Ring shape", custom:"Subject" };
+      var SHAPE_LABELS = { circle:"Circle shape", star:"Star shape", hexagon:"Hexagon shape", cube:"Cube shape", heart:"Heart shape", wave:"Wave Band shape", ring:"Ring shape", custom:"Subject", cat:"Cat silhouette", dog:"Dog silhouette", owl:"Owl silhouette", fish:"Fish silhouette", bird:"Bird silhouette", tree:"Tree silhouette", flower:"Flower silhouette", butterfly:"Butterfly silhouette", apple:"Apple silhouette", leaf:"Leaf silhouette", cup:"Coffee cup silhouette" };
       var ELEMENT_LABELS = { circle:"Circle dots", square:"Square dots", triangle:"Triangles", hexagon:"Hexagons", cross:"Crosses", ring:"Ring dots", half:"Half-circles", dash:"Dashes" };
       var COLOR_WORDS = {
         black:"#000000", white:"#ffffff", red:"#e03131", green:"#1e9e1e", blue:"#1c6fe0",
@@ -1958,12 +2244,19 @@
         "some all over full whole into as at by that this nice beautiful cool want like give show one two three new feel feeling " +
         "different various inside within filled fill across around center centre middle edge edges side sides top " +
         "bottom left right thing things stuff way ways kind type sort set sets piece pieces mixed zones tunnel " +
-        "no not without never too much").split(" ");
+        "no not without never too much growing grows grown made forming form").split(" ");
 
       function shadeHex(hex, mode){
         var n = parseInt(hex.slice(1), 16);
         var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
         if (mode === "dark"){ r = Math.round(r * 0.5); g = Math.round(g * 0.5); b = Math.round(b * 0.5); }
+        else if (mode === "pale"){ r = Math.round(r + (255 - r) * 0.62); g = Math.round(g + (255 - g) * 0.62); b = Math.round(b + (255 - b) * 0.62); }
+        else if (mode === "bright"){
+          var mean = (r + g + b) / 3;
+          r = Math.max(0, Math.min(255, Math.round(r + (r - mean) * 0.55 + 10)));
+          g = Math.max(0, Math.min(255, Math.round(g + (g - mean) * 0.55 + 10)));
+          b = Math.max(0, Math.min(255, Math.round(b + (b - mean) * 0.55 + 10)));
+        }
         else { r = Math.round(r + (255 - r) * 0.45); g = Math.round(g + (255 - g) * 0.45); b = Math.round(b + (255 - b) * 0.45); }
         return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
       }
@@ -2084,6 +2377,45 @@
           if (cfg.source === "shape") delete cfg.source;
         }
 
+        // SILHOUETTE SUBJECTS — a named subject is drawn INTO the halftone
+        // field as a dot-formed silhouette. Library subjects are code-drawn
+        // (instant, deterministic). A subject outside the library is NEVER
+        // substituted: cfg.needDraw names it and the prompt handler draws
+        // it on demand via Gemini flat SVG (spec §7), or fails honestly.
+        var LIB_SUBJECTS = {
+          cat: [/\bcats?\b|\bkittens?\b/, "Cat"], dog: [/\bdogs?\b|\bpupp(?:y|ies)\b/, "Dog"],
+          owl: [/\bowls?\b/, "Owl"], fish: [/\bfish(?:es)?\b/, "Fish"], bird: [/\bbirds?\b/, "Bird"],
+          tree: [/\btrees?\b/, "Tree"], flower: [/\bflowers?\b/, "Flower"],
+          butterfly: [/\bbutterfl(?:y|ies)\b/, "Butterfly"], apple: [/\bapples?\b/, "Apple"],
+          leaf: [/\blea(?:f|ves)\b/, "Leaf"], cup: [/\bcoffee\s+cups?\b|\bcup\s+of\s+coffee\b|\bmugs?\b|\bcups?\b/, "Coffee cup"]
+        };
+        var libHit = null;
+        for (var ls in LIB_SUBJECTS){
+          if (eat(LIB_SUBJECTS[ls][0])){ libHit = ls; break; }
+        }
+        if (libHit){
+          if (!cfg.shape){ cfg.source = "shape"; cfg.shape = libHit; }
+          cfg.subjectName = LIB_SUBJECTS[libHit][1];
+          chips.push("Subject · " + LIB_SUBJECTS[libHit][1] + " · built-in silhouette");
+        }
+        if (!cfg.shape && !cfg.subjectName){
+          var DENY_SUBJ = { dots:1, dot:1, pattern:1, patterns:1, design:1, style:1, grid:1, background:1, tunnel:1, spiral:1, halftone:1, effect:1, shape:1, circle:1, circles:1, square:1, squares:1, ring:1, rings:1, wave:1, waves:1, colour:1, color:1, colours:1, colors:1 };
+          var gm = eat(/\bsilhouette\s+of\s+(?:a\s+|an\s+|the\s+)?([a-z]+(?:\s+[a-z]+)?)\b/) ||
+                   eat(/\bhalftone\s+(?:of\s+)?(?:a\s+|an\s+|the\s+)?([a-z]+)\b/) ||
+                   eat(/\bdots\s+forming\s+(?:a\s+|an\s+)?([a-z]+)\b/) ||
+                   eat(/\b([a-z]+)\s+(?:made\s+of|formed\s+by|in\s+dots|silhouette)\b/) ||
+                   eat(/\bforming\s+(?:a\s+|an\s+)?([a-z]+)\b/);
+          if (gm){
+            var subjWord = gm[1].trim();
+            if (!DENY_SUBJ[subjWord] && !DENY_SUBJ[subjWord.split(" ")[0]]){
+              if (/s$/.test(subjWord) && !/ss$/.test(subjWord)) subjWord = subjWord.slice(0, -1);
+              cfg.subjectName = subjWord;
+              cfg.needDraw = subjWord;
+              chips.push("Subject · " + subjWord + " · drawn for your words");
+            }
+          }
+        }
+
         // Fields / effects — first match wins. Synonyms included:
         // rings → concentric, swirl → spiral, rays → sunburst, burst → radial.
         var effRules = [
@@ -2139,6 +2471,52 @@
         // into a fresh prompt's render.
         if (!cfg.dot && !cfg.tunnel && !excludedDots.circle){ cfg.dot = "circle"; cfg.dotDefault = true; chips.push("Circle dots"); }
 
+        // TWO-COLOUR composition: when the prompt names TWO colours, both
+        // are used — placed by the field the prompt names (spiral arms,
+        // concentric rings, radial rays, or alternating dots). Colours are
+        // used verbatim, in mention order, never snapped to a palette.
+        (function(){
+          var cnames = Object.keys(COLOR_WORDS).sort(function(a, b){ return b.length - a.length; });
+          var spans = [];
+          for (var ci3 = 0; ci3 < cnames.length; ci3++){
+            var nm3 = cnames[ci3];
+            var pat3 = nm3.replace(/ /g, "\\s+");
+            var re3 = new RegExp("\\b(dark|light|deep|pale)\\s+" + pat3 + "\\b|\\b" + pat3 + "\\b", "g");
+            var mm3;
+            while ((mm3 = re3.exec(t))){
+              spans.push({ i: mm3.index, len: mm3[0].length, name: nm3, shade: mm3[1] || null });
+            }
+          }
+          spans.sort(function(a, b){ return a.i - b.i; });
+          var uniq = [], seenHex = {}, lastEnd = -1;
+          for (var si = 0; si < spans.length; si++){
+            var sp = spans[si];
+            if (sp.i < lastEnd) continue; // inside a longer name already taken ("sky blue" vs "blue")
+            if (excludedColors[sp.name]) continue;
+            var hx = COLOR_WORDS[sp.name];
+            if (sp.shade === "dark" || sp.shade === "deep") hx = shadeHex(hx, "dark");
+            else if (sp.shade === "light") hx = shadeHex(hx, "light");
+            else if (sp.shade === "pale") hx = shadeHex(hx, "pale");
+            if (seenHex[hx]) continue;
+            seenHex[hx] = true; lastEnd = sp.i + sp.len;
+            uniq.push({ name: sp.name, hex: hx, i: sp.i, len: sp.len });
+            if (uniq.length === 2) break;
+          }
+          if (uniq.length === 2 && !cfg.color && !hexM){
+            cfg.color = uniq[0].hex;
+            cfg.color2 = uniq[1].hex;
+            cfg.colorMode = cfg.effect === "spiral" ? "arms" : cfg.effect === "concentric" ? "rings" :
+                            (cfg.effect === "radial" || cfg.effect === "sunburst") ? "sectors" : "alternate";
+            var modeLabel = { arms: "spiral arms", rings: "alternating rings", sectors: "alternating rays", alternate: "alternating dots" }[cfg.colorMode];
+            chips.push("Two colours: " + uniq[0].name + " " + uniq[0].hex + " + " + uniq[1].name + " " + uniq[1].hex + " (" + modeLabel + ")");
+            var rm = [uniq[0], uniq[1]].sort(function(a, b){ return b.i - a.i; });
+            for (var ri = 0; ri < rm.length; ri++){
+              t = t.slice(0, rm[ri].i) + " " + t.slice(rm[ri].i + rm[ri].len);
+            }
+            eat(/\btwo[-\s]?colou?rs?\b|\bdual[-\s]?colou?rs?\b/);
+          }
+        })();
+
         // Colour words (first one wins; dark/light shades supported)
         var names = Object.keys(COLOR_WORDS).sort(function(a, b){ return b.length - a.length; });
         for (var ci = 0; ci < names.length; ci++){
@@ -2167,6 +2545,13 @@
           if (cfg.color){ cfg.color = shadeHex(cfg.color, "light"); chips.push("Light shade " + cfg.color); }
           else { cfg.color = "#b9c2cf"; chips.push("Light dots #b9c2cf"); }
         }
+        if (eat(/\bpale\b|\bpastel\b/)){
+          if (cfg.color){ cfg.color = shadeHex(cfg.color, "pale"); chips.push("Pale shade " + cfg.color); }
+          else { cfg.color = "#e8e3da"; chips.push("Pale dots #e8e3da"); }
+        }
+        if (eat(/\bbright\b|\bvivid\b/)){
+          if (cfg.color){ cfg.color = shadeHex(cfg.color, "bright"); chips.push("Bright shade " + cfg.color); }
+        }
 
         // If the only colour named was negated ("no white") and no other
         // colour or shade replaced it, fall back to a visible near-black
@@ -2174,6 +2559,48 @@
         if (negatedColor && !cfg.color){
           cfg.color = "#111111";
           chips.push("Colour fallback near-black #111111 — the negated colour was not used");
+        }
+
+        // COMPOSED FIELD — progression and density-gradient phrases.
+        // These do not pick a preset: they set the per-dot size / density
+        // functions (sizeGradFactor / densGradFactor) that compose the
+        // field from the words themselves.
+        if (eat(/\bsmall(?:er)?\s+at\s+the\s+edges?\b[\s\S]{0,44}?\b(?:huge|big(?:ger)?|large)\b[\s\S]{0,24}?\b(?:middle|centre|center)\b/) ||
+            eat(/\bgrowing\b[\s\S]{0,64}?\b(?:middle|centre|center)\b/) ||
+            eat(/\b(?:huge|big(?:ger|gest)?|large)\s+in\s+the\s+(?:middle|centre|center)\b/)){
+          cfg.sizeGrad = "centre-big"; chips.push("Size: small at the edges → huge in the middle");
+        } else if (eat(/\b(?:huge|big(?:ger|gest)?|large)\s+at\s+the\s+edges?\b[\s\S]{0,44}?\bsmall(?:er)?\b[\s\S]{0,24}?\b(?:middle|centre|center)\b/) ||
+                   eat(/\bsmall(?:er|est)?\s+in\s+the\s+(?:middle|centre|center)\b/)){
+          cfg.sizeGrad = "centre-small"; chips.push("Size: small in the middle → big at the edges");
+        } else {
+          var bigDir = eat(/\bbig(?:ger|gest)?\s+(?:at|on)\s+the\s+(bottom|top|left|right)\b/) ||
+                       eat(/\bgrowing\s+towards?\s+the\s+(bottom|top|left|right)\b/);
+          if (bigDir){ cfg.sizeGrad = bigDir[1] + "-big"; chips.push("Size: growing toward the " + bigDir[1]); }
+        }
+        var densM = eat(/\bdensest\s+at\s+the\s+(bottom|top|left|right|centre|center|middle)\b/) ||
+                    eat(/\bdense(?:r)?\s+at\s+the\s+(bottom|top|left|right|centre|center|middle)\b/) ||
+                    eat(/\bdense(?:r)?\s+(?:in|on)\s+the\s+(bottom|top|left|right)\b/);
+        if (densM){
+          var dw = densM[1];
+          cfg.densGrad = (dw === "centre" || dw === "center" || dw === "middle") ? "centre" : dw;
+          chips.push("Density: densest at the " + dw + ", fading away from it");
+        }
+        var fadeM = eat(/\bfading\s+(up|down|left|right)\b/) || eat(/\bfading\s+to\s+the\s+(top|bottom|left|right)\b/) || eat(/\bfade\s+(up|down|left|right)\b/);
+        if (fadeM){
+          if (!cfg.densGrad){
+            var fw = fadeM[1];
+            cfg.densGrad = fw === "up" ? "bottom" : fw === "down" ? "top" : fw === "top" ? "bottom" : fw === "bottom" ? "top" : fw === "left" ? "right" : "left";
+            chips.push("Density: fading " + fw);
+          } else {
+            chips.push("Fading " + fadeM[1]);
+          }
+        }
+        if (cfg.sizeGrad || cfg.densGrad){
+          if (cfg.effect === undefined){ cfg.effect = "flat"; chips.push("Flat Fill — your words shape the field"); }
+          if (cfg.source === undefined && !cfg.shape){ cfg.source = "gradient"; chips.push("Full field"); }
+        }
+        if ((cfg.shape && LIB_SUBJECTS[cfg.shape]) || cfg.needDraw){
+          if (cfg.effect === undefined){ cfg.effect = "flat"; chips.push("Flat Fill"); }
         }
 
         // Size / density words
@@ -2275,6 +2702,10 @@
       }
 
       function applyParsed(cfg){
+        // A fresh main prompt composes from DEFAULTS plus what it names —
+        // leftover state from a previous design must not leak in (spec §2).
+        // (Refine calls this too, then restores every aspect it did not name.)
+        for (var dk in DEFAULT_STATE) state[dk] = DEFAULT_STATE[dk];
         state.tunnel = cfg.tunnel || null;
         if (cfg.source) state.source = cfg.source;
         if (cfg.shape) state.shape = cfg.shape;
@@ -2291,6 +2722,14 @@
         if (cfg.max !== undefined) state.max = cfg.max;
         if (cfg.invert !== undefined) state.invert = cfg.invert;
         if (cfg.offset !== undefined) state.offset = cfg.offset;
+        // Composed-field + subject state (reset above, set only when named)
+        state.color2 = cfg.color2 || null;
+        state.colorMode = cfg.colorMode || null;
+        state.sizeGrad = cfg.sizeGrad || null;
+        state.densGrad = cfg.densGrad || null;
+        state.subjectName = cfg.subjectName || null;
+        state.subjectFailed = !!cfg.subjectFailed;
+        if (cfg.drawnPaths){ customPaths = cfg.drawnPaths; customPath = cfg.drawnPaths[0] || null; }
         maskDirty = true;
         syncAllControls();
         generate(); // synchronous on purpose: when a prompt is applied, the
@@ -2321,12 +2760,19 @@
           lab.className = "chip-label";
           lab.textContent = "Understood:";
           parseChips.appendChild(lab);
-          parsed.chips.forEach(function(c){
+          var shownChips = parsed.chips.slice(0, 8);
+          shownChips.forEach(function(c){
             var s = document.createElement("span");
             s.className = "chip";
             s.textContent = c;
             parseChips.appendChild(s);
           });
+          if (parsed.chips.length > shownChips.length){
+            var more = document.createElement("span");
+            more.className = "chip";
+            more.textContent = "+" + (parsed.chips.length - shownChips.length) + " more";
+            parseChips.appendChild(more);
+          }
         }
         if (parsed.notUnderstood.length){
           var u = document.createElement("span");
@@ -2337,6 +2783,264 @@
         parseChips.classList.toggle("show", parsed.chips.length > 0 || parsed.notUnderstood.length > 0);
       }
 
+      /* ---------- subject-on-demand (spec §7) ----------
+         A prompt-named subject outside the code-drawn library is drawn
+         with Gemini as FLAT SVG (VectorForge discipline: paths only,
+         flat hex fills, named groups, closed paths, no text / gradients
+         / filters / strokes / arcs). The reply is validated hard and
+         retried up to 3 times with a 25 s timeout per try. The validated
+         paths become the halftone mask, so the subject appears as a
+         dot-formed silhouette through the normal export pipeline.
+         Failure is honest and visible: a note NAMING the subject, an
+         empty outlined placeholder — never a substitute subject.
+         Drawn subjects are cached in localStorage by subject name (a
+         silhouette mask is palette-independent), so a repeat prompt is
+         instant and costs no quota. */
+      var SUBJECT_CACHE_KEY = "ht_drawn_subjects_v1";
+      function loadSubjectCache(){
+        try { return JSON.parse(localStorage.getItem(SUBJECT_CACHE_KEY) || "{}") || {}; } catch (e) { return {}; }
+      }
+      function saveSubjectCache(map){
+        try { localStorage.setItem(SUBJECT_CACHE_KEY, JSON.stringify(map)); } catch (e) { /* storage full/blocked: drawing still works, just uncached */ }
+      }
+      function geminiTextCall(key, instruction, timeoutMs){
+        var url = "https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL +
+                  ":generateContent?key=" + encodeURIComponent(key);
+        var ctrl = ("AbortController" in window) ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, timeoutMs || 25000) : null;
+        function done(){ if (timer) clearTimeout(timer); }
+        return fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: instruction }] }],
+            generationConfig: { temperature: 0.4 }
+          }),
+          signal: ctrl ? ctrl.signal : undefined
+        }).then(function(resp){
+          if (resp.status === 429) { done(); throw new Error("QUOTA"); }
+          if (resp.status === 400 || resp.status === 403) { done(); throw new Error("BADKEY"); }
+          if (!resp.ok) { done(); throw new Error("HTTP " + resp.status); }
+          return resp.json();
+        }).then(function(data){
+          done();
+          var parts = data && data.candidates && data.candidates[0] &&
+                      data.candidates[0].content && data.candidates[0].content.parts;
+          var text = "";
+          if (parts) parts.forEach(function(p){ if (p.text) text += p.text; });
+          return text;
+        }, function(err){ done(); throw err; });
+      }
+      function subjectDrawInstruction(name){
+        return "You are a vector illustrator. Draw ONE silhouette subject — " + name + " — as FLAT SVG.\n" +
+          "Canvas: <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"> — the subject is centred and fills most of the frame.\n" +
+          "STRICT RULES — the file is rejected unless every rule is followed:\n" +
+          "1. Reply with ONLY the SVG code. No markdown fences, no explanation, nothing before or after.\n" +
+          "2. Use ONLY <path> elements, grouped inside <g id=\"...\"> groups with meaningful names. No other elements, no <text>, no <image>.\n" +
+          "3. Every path has a flat fill with a 6-digit hex colour (fill=\"#rrggbb\") and is CLOSED (its d ends with Z).\n" +
+          "4. NO strokes, NO gradients, NO filters, NO opacity, NO transforms. Path commands M, L, C, Q, Z only, with absolute coordinates — no arcs (no A command).\n" +
+          "5. Draw a bold stencil silhouette: 2–30 paths of simple filled shapes whose UNION reads unmistakably as: " + name + ".";
+      }
+      /* Mini path parser: M L H V C S Q T Z, absolute + relative, converted
+         to absolute M/L/C/Q/Z segments. Returns null on anything else. */
+      function parsePathSegs(d){
+        var tokens = String(d).match(/[MmLlHhVvCcSsQqTtZz]|-?\d*\.?\d+(?:e[-+]?\d+)?/g);
+        if (!tokens) return null;
+        var segs = [], i = 0, cmd = null;
+        var cx = 0, cy = 0, sx = 0, sy = 0, pcx = 0, pcy = 0, prevCmd = "";
+        function num(){ return parseFloat(tokens[i++]); }
+        function isCmd(tok){ return /^[A-Za-z]$/.test(tok); }
+        while (i < tokens.length){
+          if (isCmd(tokens[i])){
+            cmd = tokens[i++];
+            if (cmd === "Z" || cmd === "z"){ segs.push({ c: "Z" }); cx = sx; cy = sy; prevCmd = "Z"; cmd = null; continue; }
+          }
+          if (!cmd) return null;
+          var rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase();
+          var x, y, x1, y1, x2, y2;
+          if (C === "M"){
+            x = num(); y = num(); if (rel){ x += cx; y += cy; }
+            cx = sx = x; cy = sy = y; segs.push({ c: "M", p: [x, y] });
+            cmd = rel ? "l" : "L"; prevCmd = "M";
+          } else if (C === "L"){
+            x = num(); y = num(); if (rel){ x += cx; y += cy; }
+            cx = x; cy = y; segs.push({ c: "L", p: [x, y] }); prevCmd = "L";
+          } else if (C === "H"){
+            x = num(); if (rel) x += cx; cx = x; segs.push({ c: "L", p: [cx, cy] }); prevCmd = "L";
+          } else if (C === "V"){
+            y = num(); if (rel) y += cy; cy = y; segs.push({ c: "L", p: [cx, cy] }); prevCmd = "L";
+          } else if (C === "C"){
+            x1 = num(); y1 = num(); x2 = num(); y2 = num(); x = num(); y = num();
+            if (rel){ x1 += cx; y1 += cy; x2 += cx; y2 += cy; x += cx; y += cy; }
+            segs.push({ c: "C", p: [x1, y1, x2, y2, x, y] }); pcx = x2; pcy = y2; cx = x; cy = y; prevCmd = "C";
+          } else if (C === "S"){
+            x2 = num(); y2 = num(); x = num(); y = num();
+            if (rel){ x2 += cx; y2 += cy; x += cx; y += cy; }
+            x1 = (prevCmd === "C" || prevCmd === "S") ? 2 * cx - pcx : cx;
+            y1 = (prevCmd === "C" || prevCmd === "S") ? 2 * cy - pcy : cy;
+            segs.push({ c: "C", p: [x1, y1, x2, y2, x, y] }); pcx = x2; pcy = y2; cx = x; cy = y; prevCmd = "S";
+          } else if (C === "Q"){
+            x1 = num(); y1 = num(); x = num(); y = num();
+            if (rel){ x1 += cx; y1 += cy; x += cx; y += cy; }
+            segs.push({ c: "Q", p: [x1, y1, x, y] }); pcx = x1; pcy = y1; cx = x; cy = y; prevCmd = "Q";
+          } else if (C === "T"){
+            x = num(); y = num(); if (rel){ x += cx; y += cy; }
+            x1 = (prevCmd === "Q" || prevCmd === "T") ? 2 * cx - pcx : cx;
+            y1 = (prevCmd === "Q" || prevCmd === "T") ? 2 * cy - pcy : cy;
+            segs.push({ c: "Q", p: [x1, y1, x, y] }); pcx = x1; pcy = y1; cx = x; cy = y; prevCmd = "T";
+          } else return null;
+          if (i > 20000) return null;
+        }
+        return segs;
+      }
+      function serializeSegs(segs, sx, sy, ox, oy){
+        function n(v){ return Math.round(v * 10) / 10; }
+        var out = "";
+        segs.forEach(function(sg){
+          if (sg.c === "Z"){ out += "Z "; return; }
+          var q = [];
+          for (var i = 0; i < sg.p.length; i += 2) q.push(n(ox + sg.p[i] * sx) + " " + n(oy + sg.p[i + 1] * sy));
+          out += sg.c + " " + q.join(" ") + " ";
+        });
+        return out.trim();
+      }
+      /* Validate a drawn SVG reply; returns the subject's paths scaled to
+         the 0..1000 mask space, or null. Same discipline as the Calendar
+         rebuild's validateDrawnSVG. */
+      function validateDrawnSVG(text){
+        if (!text) return null;
+        var s = String(text), a = s.indexOf("<svg"), b = s.lastIndexOf("</svg>");
+        if (a === -1 || b === -1 || b < a) return null;
+        s = s.slice(a, b + 6);
+        var doc;
+        try { doc = new DOMParser().parseFromString(s, "image/svg+xml"); } catch (e) { return null; }
+        if (!doc || doc.getElementsByTagName("parsererror").length) return null;
+        var root = doc.documentElement;
+        if (!root || root.tagName !== "svg") return null;
+        var vb = (root.getAttribute("viewBox") || "0 0 1000 1000").split(/[\s,]+/).map(Number);
+        if (vb.length !== 4 || !(vb[2] > 0) || !(vb[3] > 0)) return null;
+        var all = root.getElementsByTagName("*"), i, el;
+        for (i = 0; i < all.length; i++){
+          el = all[i];
+          if (el.tagName !== "svg" && el.tagName !== "g" && el.tagName !== "path") return null;
+          if (el.getAttribute("transform") || el.getAttribute("filter") || el.getAttribute("opacity")) return null;
+        }
+        var paths = root.getElementsByTagName("path");
+        if (paths.length < 1 || paths.length > 60) return null;
+        var sx = 1000 / vb[2], sy = 1000 / vb[3], ox = -vb[0] * sx, oy = -vb[1] * sy;
+        var out = [];
+        for (i = 0; i < paths.length; i++){
+          el = paths[i];
+          var fill = (el.getAttribute("fill") || "").trim().toLowerCase();
+          if (/^#[0-9a-f]{3}$/.test(fill)) fill = "#" + fill[1] + fill[1] + fill[2] + fill[2] + fill[3] + fill[3];
+          if (!/^#[0-9a-f]{6}$/.test(fill)) return null;
+          var stroke = el.getAttribute("stroke");
+          if (stroke && stroke !== "none") return null;
+          if (el.getAttribute("fill-opacity") || el.getAttribute("stroke-width")) return null;
+          var d = el.getAttribute("d") || "";
+          var letters = d.replace(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi, "");
+          if (!/^[MmLlHhVvCcSsQqTtZz\s,]+$/.test(letters)) return null; // no arcs, nothing exotic
+          var segs = parsePathSegs(d);
+          if (!segs) return null;
+          var closed = false, hasM = false;
+          segs.forEach(function(sg){ if (sg.c === "Z") closed = true; if (sg.c === "M") hasM = true; });
+          if (!closed || !hasM) return null;
+          out.push(serializeSegs(segs, sx, sy, ox, oy));
+        }
+        // The silhouette must actually fill some area.
+        var test = document.createElement("canvas");
+        test.width = SIZE; test.height = SIZE;
+        var tctx = test.getContext("2d");
+        tctx.fillStyle = "#000"; tctx.fillRect(0, 0, SIZE, SIZE);
+        tctx.fillStyle = "#fff";
+        for (i = 0; i < out.length; i++){
+          try { tctx.fill(new Path2D(out[i])); } catch (e) { return null; }
+        }
+        var data = readLuminance(test, false), bright = 0, total = 0;
+        for (i = 0; i < data.length; i += 97){ total++; if (data[i] > 0.5) bright++; }
+        if (!total || bright / total < 0.02) return null;
+        return out;
+      }
+      function fetchDrawnSubject(key, name){
+        var attempt = 0;
+        function tryOnce(){
+          attempt++;
+          var instr = subjectDrawInstruction(name);
+          if (attempt > 1) instr += "\n\nIMPORTANT: your previous reply was rejected. Follow EVERY rule exactly — only <path> elements with hex fills, every path closed with Z, no arcs, no strokes, no gradients, and reply with the SVG code only.";
+          return geminiTextCall(key, instr, 25000).then(function(text){
+            var v = validateDrawnSVG(text);
+            if (v) return v;
+            if (attempt < 3) return tryOnce();
+            return null;
+          });
+        }
+        return tryOnce();
+      }
+      function subjectFailedRender(name, statusMsg){
+        state.source = "shape";
+        state.shape = "custom";
+        state.subjectName = name;
+        state.subjectFailed = true;
+        customPaths = [];
+        customPath = null;
+        customBtn.hidden = false;
+        maskDirty = true;
+        syncAllControls();
+        generate();
+        setPromptStatus(statusMsg, "err");
+        promptStatus.dataset.fromPrompt = "1";
+      }
+      function drawSubjectForPrompt(name){
+        var cacheKey = name.toLowerCase();
+        var cache = loadSubjectCache();
+        if (cache[cacheKey] && cache[cacheKey].length){
+          customPaths = cache[cacheKey];
+          customPath = customPaths[0] || null;
+          state.source = "shape";
+          state.shape = "custom";
+          state.subjectName = name;
+          state.subjectFailed = false;
+          customBtn.hidden = false;
+          maskDirty = true;
+          syncAllControls();
+          generate();
+          setPromptStatus("Done — the “" + name + "” silhouette was drawn for this subject before and saved, so it loaded instantly; the dots form that exact subject.", "ok");
+          promptStatus.dataset.fromPrompt = "1";
+          return;
+        }
+        var key = geminiKey();
+        if (!key){
+          subjectFailedRender(name, "Could not draw “" + name + "” — it is outside the built-in silhouette library, and drawing it needs the shared Gemini key, which is not set. No substitute subject was used; the subject space has been left empty. Set the key once in CraftGrid Studio, then run the prompt again.");
+          return;
+        }
+        setPromptStatus("Drawing your " + name + "…", "");
+        fetchDrawnSubject(key, name).then(function(paths){
+          if (state.subjectName !== name) return; // a newer prompt owns the page now
+          if (paths){
+            customPaths = paths;
+            customPath = paths[0] || null;
+            var map = loadSubjectCache();
+            map[cacheKey] = paths;
+            saveSubjectCache(map);
+            state.source = "shape";
+            state.shape = "custom";
+            state.subjectFailed = false;
+            customBtn.hidden = false;
+            maskDirty = true;
+            syncAllControls();
+            generate();
+            setPromptStatus("Done — halftone built from a “" + name + "” silhouette drawn for your exact words (Gemini flat SVG, validated), with the other settings from your prompt.", "ok");
+          } else {
+            subjectFailedRender(name, "Could not draw “" + name + "” — the drawing service returned art that failed validation three times. No substitute subject was used; the subject space has been left empty. You can try the prompt again.");
+            return;
+          }
+          promptStatus.dataset.fromPrompt = "1";
+        }).catch(function(err){
+          if (state.subjectName !== name) return;
+          subjectFailedRender(name, "Could not draw “" + name + "” — " + promptError(err) + " No substitute subject was used; the subject space has been left empty.");
+        });
+      }
+
       promptGo.addEventListener("click", function(){
         var text = promptText.value.trim();
         if (!text){
@@ -2344,8 +3048,16 @@
           return;
         }
         var parsed = parsePrompt(text);
+        var needDraw = parsed.cfg.needDraw;
+        delete parsed.cfg.needDraw;
         applyParsed(parsed.cfg);
         renderChips(parsed);
+        if (needDraw){
+          // Everything else from the prompt is already applied; the named
+          // subject is drawn on demand (or fails honestly) — never swapped.
+          drawSubjectForPrompt(needDraw);
+          return;
+        }
         if (parsed.chips.length){
           setPromptStatus("Done — read locally by the built-in rule parser (no AI, no key). The chips show exactly what was understood; the same words always give this same pattern.", "ok");
         } else {
@@ -2362,6 +3074,13 @@
         if (!text){ st.textContent = "Describe the change first — one aspect is enough, e.g. “teal”."; st.className = "prompt-status err"; return; }
         var parsed = parsePrompt(text);
         var cfg = parsed.cfg || {};
+        // A refine cannot draw a new on-demand subject; if it names one,
+        // that aspect is reported honestly instead of half-applied.
+        if (cfg.needDraw){
+          parsed.chips.push("Subject “" + cfg.needDraw + "” needs the main prompt (drawing is not part of Refine)");
+          delete cfg.needDraw;
+          if (!cfg.shape) delete cfg.subjectName;
+        }
         var snapshot = {};
         for (var k in state) snapshot[k] = state[k];
         applyParsed(cfg);
@@ -2491,6 +3210,8 @@
         setState: function(cfg){ for (var k in cfg) state[k] = cfg[k]; maskDirty = true; syncAllControls(); generate(); },
         getState: function(){ return state; },
         getCustomPath: function(){ return customPath; },
+        getCustomPaths: function(){ return customPaths.slice(); },
+        validateDrawnSVG: validateDrawnSVG,
         trySubjectPath: trySubjectPath,
         getVariations: function(){
           return variations.map(function(v){
