@@ -222,6 +222,32 @@
       .preset-grid button[aria-pressed="true"]{ border-color:var(--gold); color:var(--gold); background:var(--gold-dim); }
       .btn.ai{ margin-top:8px; width:100%; }
 
+      /* Variation previews under the main canvas */
+      .var-sec{ max-width:900px; width:100%; margin:22px auto 0; border-top:1px solid var(--line-soft); padding-top:16px; }
+      .var-strip{ display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+      .var-item{
+        margin:0; cursor:pointer; border:1px solid var(--line); border-radius:10px; overflow:hidden;
+        background:var(--panel-2); padding:0; text-align:center;
+      }
+      .var-item:hover{ border-color:var(--gold); }
+      .var-item canvas{
+        display:block; width:100%; height:auto; aspect-ratio:1/1;
+        background-color:#20242e;
+        background-image:
+          linear-gradient(45deg,#2b303c 25%,transparent 25%),
+          linear-gradient(-45deg,#2b303c 25%,transparent 25%),
+          linear-gradient(45deg,transparent 75%,#2b303c 75%),
+          linear-gradient(-45deg,transparent 75%,#2b303c 75%);
+        background-size:20px 20px;
+        background-position:0 0, 0 10px, 10px -10px, -10px 0;
+      }
+      .var-item figcaption{
+        font-size:11.5px; font-weight:600; color:var(--muted);
+        padding:6px 4px 7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+      }
+      .var-item:hover figcaption{ color:var(--gold); }
+      @media (max-width:560px){ .var-strip{ grid-template-columns:repeat(4,1fr); gap:7px; } .var-item figcaption{ font-size:10px; } }
+
       @media (max-width:900px){
         .app{ flex-direction:column; }
         .controls{ width:100%; flex:none; max-height:none; position:static; border-right:none; border-bottom:1px solid var(--line); order:2; }
@@ -246,7 +272,7 @@
         <section class="prompt-sec" aria-labelledby="h-prompt">
           <h2 id="h-prompt">✨ Prompt <span class="hint">describe it in words</span></h2>
           <div class="field">
-            <textarea id="promptText" rows="3" placeholder="e.g. spiral of red triangles, dense, on white — or: green mixed tunnel"></textarea>
+            <textarea id="promptText" rows="3" placeholder="e.g. heart with a spiral of red triangles — or: square tunnel with a wave effect, in teal"></textarea>
           </div>
           <button type="button" class="btn primary" id="promptGo" style="width:100%">Generate from prompt</button>
           <div class="parse-chips" id="parseChips" aria-live="polite"></div>
@@ -323,7 +349,7 @@
         </section>
 
         <section aria-labelledby="h-presets">
-          <h2 id="h-presets">Presets</h2>
+          <h2 id="h-presets">Examples <span class="hint">starting points — a prompt can mix any of these freely</span></h2>
           <div class="preset-grid" id="presetGrid"></div>
         </section>
 
@@ -432,6 +458,11 @@
           </div>
         </div>
         <p class="empty-note" id="emptyNote">Image source selected, but no image is loaded yet — upload one from the Source panel.</p>
+
+        <section class="var-sec" aria-labelledby="h-var">
+          <h2 id="h-var">Variations <span class="hint">of the design above — click one to load it, then export</span></h2>
+          <div class="var-strip" id="varStrip"></div>
+        </section>
         <p class="stage-foot">Everything runs in your browser — no uploads, no account, no cost.</p>
       </main>
     </div>
@@ -669,19 +700,48 @@
 
       /* Tunnel field: elements on concentric square rings (Chebyshev
          distance q from the centre), shrinking toward the middle.
-         Mixed Zones: q>0.62 dashes → 0.30<q≤0.62 squares → q≤0.30 outlines. */
-      function generateTunnel(){
+         Mixed Zones: q>0.62 dashes → 0.30<q≤0.62 squares → q≤0.30 outlines.
+         v4: the tunnel composes with the rest of the tool — a non-circle
+         shape (or a photo) masks it, and any brightness effect modulates
+         the element sizes, so "heart square tunnel" and "square tunnel
+         with a wave effect" both work. */
+      function computeTunnel(){
         var pitch = state.spacing;
         var dens = state.density / 100;
         var out = [];
         rings = [];
+        // Optional source mask. The plain Circle shape stays unmasked so
+        // the classic tunnel presets keep filling the whole square frame.
+        var useMask = false, useImg = false;
+        if (state.source === "shape" && state.shape !== "circle"){
+          if (state.shape === "custom" && customPath) drawCustomPath();
+          else drawShape(state.shape);
+          maskData = readLuminance(maskCanvas, false);
+          maskDirty = false;
+          useMask = true;
+        } else if (state.source === "image" && imageLoaded){
+          if (imgDirty){ imgData = readLuminance(imgCanvas, true); imgDirty = false; }
+          useImg = true;
+        }
+        var useEff = state.effect !== "flat" && state.effect !== "imageonly";
         for (var gy = pitch / 2; gy < SIZE; gy += pitch){
           for (var gx = pitch / 2; gx < SIZE; gx += pitch){
             var dx = gx - 500, dy = gy - 500;
             var q = Math.max(Math.abs(dx), Math.abs(dy)) / 500; // 0 centre → 1 edge
             var f = Math.pow(Math.max(q, 0.02), 1.12);
             if (state.invert) f = Math.pow(1 - Math.min(q, 0.98), 1.12);
-            var d = (state.min + (state.max - state.min) * f) * dens;
+            var mf = 1;
+            if (useMask){
+              mf = sample(maskData, gx, gy);
+              if (mf <= 0.03) continue;
+              mf = 0.35 + 0.65 * mf;
+            } else if (useImg){
+              mf = sample(imgData, gx, gy);
+              if (mf <= 0.03) continue;
+              mf = 0.30 + 0.70 * mf;
+            }
+            var ef = useEff ? (0.25 + 0.75 * effectValue(state.effect, gx, gy)) : 1;
+            var d = (state.min + (state.max - state.min) * f) * dens * mf * ef;
             if (d < 0.6) continue;
             var kind, rot = 0;
             if (state.tunnel === "dash"){ kind = "dash"; rot = Math.atan2(dy, dx); }
@@ -701,12 +761,9 @@
           }
         }
         dots = out;
-        drawPreview();
-        updateStats();
       }
 
-      function generate(){
-        if (state.tunnel){ generateTunnel(); return; }
+      function computeGrid(){
         rings = [];
         if (state.source === "shape" && maskDirty){
           if (state.shape === "custom" && customPath) drawCustomPath();
@@ -752,8 +809,18 @@
           }
         }
         dots = out;
+      }
+
+      function computeElements(){
+        if (state.tunnel) computeTunnel();
+        else computeGrid();
+      }
+
+      function generate(){
+        computeElements();
         drawPreview();
         updateStats();
+        renderVariations();
       }
 
       /* ---------- preview ---------- */
@@ -870,6 +937,97 @@
           (state.offset ? "Offset rows on" : "Offset rows off") + " · " +
           (KIND_LABELS[state.dot] || "Dots") +
           (state.effect === "jitter" ? " · Seed " + state.seed : "");
+      }
+
+      /* ---------- variation previews (R2) ----------
+         After every generation, 8 small real renders of the SAME engine
+         sit under the main canvas: alternate element shapes or tunnel
+         models, alternate fields, inverted, denser, sparser, a darker
+         shade, a new seed for jitter. Every variation is a deterministic
+         function of the current design (and its seed), and clicking one
+         loads its full settings into the main canvas for export. */
+      var variations = []; // {label, cfg, dots, rings}
+      var ELEMENT_ORDER = ["circle", "square", "triangle", "hexagon", "cross", "ring", "half", "dash"];
+      var FIELD_PREF = ["spiral", "concentric", "wave", "sunburst", "vignette", "contour", "radial", "linear"];
+
+      function snapshotState(){
+        var s = {};
+        for (var k in state) s[k] = state[k];
+        return s;
+      }
+      function buildVariationSpecs(){
+        var specs = [];
+        if (state.tunnel){
+          var models = ["dash", "square", "mixed"].filter(function(m){ return m !== state.tunnel; });
+          specs.push({ over: { tunnel: models[0] }, label: TUNNEL_LABELS[models[0]] });
+          specs.push({ over: { tunnel: models[1] }, label: TUNNEL_LABELS[models[1]] });
+        } else {
+          var di = ELEMENT_ORDER.indexOf(state.dot);
+          var e1 = ELEMENT_ORDER[(di + 1) % ELEMENT_ORDER.length];
+          var e2 = ELEMENT_ORDER[(di + 2) % ELEMENT_ORDER.length];
+          specs.push({ over: { dot: e1 }, label: ELEMENT_LABELS[e1] });
+          specs.push({ over: { dot: e2 }, label: ELEMENT_LABELS[e2] });
+        }
+        var fields = FIELD_PREF.filter(function(e){ return e !== state.effect; });
+        specs.push({ over: { effect: fields[0] }, label: EFFECT_LABELS[fields[0]] });
+        specs.push({ over: { effect: fields[1] }, label: EFFECT_LABELS[fields[1]] });
+        specs.push({ over: { invert: !state.invert }, label: state.invert ? "Not inverted" : "Inverted" });
+        specs.push({ over: { spacing: Math.max(9, Math.round(state.spacing * 0.72)) }, label: "Denser" });
+        if (state.effect === "jitter" && !state.tunnel){
+          specs.push({ over: { seed: state.seed + 11 }, label: "Seed " + (state.seed + 11) });
+        } else {
+          specs.push({ over: { color: shadeHex(state.color, "dark") }, label: "Darker shade" });
+        }
+        specs.push({ over: { spacing: Math.min(60, Math.round(state.spacing * 1.35)) }, label: "Sparser" });
+        return specs.slice(0, 8);
+      }
+      function renderVariations(){
+        variations = [];
+        var strip = document.getElementById("varStrip");
+        if (!strip) return;
+        strip.innerHTML = "";
+        if (!dots.length && !rings.length) return;
+        var base = snapshotState();
+        var baseDots = dots, baseRings = rings;
+        var specs = buildVariationSpecs();
+        specs.forEach(function(sp, idx){
+          var k;
+          for (k in sp.over) state[k] = sp.over[k];
+          maskDirty = true;
+          if (imageLoaded) imgDirty = true;
+          computeElements();
+          var cfg = snapshotState();
+          var vd = dots, vr = rings;
+          var c = document.createElement("canvas");
+          c.width = 220; c.height = 220;
+          var x = c.getContext("2d");
+          if (state.bg === "white"){ x.fillStyle = "#ffffff"; x.fillRect(0, 0, 220, 220); }
+          else if (state.bg === "black"){ x.fillStyle = "#000000"; x.fillRect(0, 0, 220, 220); }
+          paintElements(x, 220 / SIZE);
+          variations.push({ label: sp.label, cfg: cfg, dots: vd, rings: vr });
+          var fig = document.createElement("figure");
+          fig.className = "var-item";
+          fig.title = "Load this variation: " + sp.label;
+          fig.appendChild(c);
+          var cap = document.createElement("figcaption");
+          cap.textContent = sp.label;
+          fig.appendChild(cap);
+          fig.addEventListener("click", function(){ loadVariation(idx); });
+          strip.appendChild(fig);
+          for (k in base) state[k] = base[k];
+          dots = baseDots; rings = baseRings;
+        });
+        maskDirty = true;
+        if (imageLoaded) imgDirty = true;
+      }
+      function loadVariation(idx){
+        var v = variations[idx];
+        if (!v) return;
+        for (var k in v.cfg) state[k] = v.cfg[k];
+        maskDirty = true;
+        invalidatePromptChips();
+        syncAllControls();
+        generate();
       }
 
       /* ---------- exports ---------- */
@@ -1110,6 +1268,7 @@
 
       document.getElementById("sourceSeg").addEventListener("click", function(ev){
         var b = ev.target.closest("button"); if (!b) return;
+        invalidatePromptChips();
         state.source = b.getAttribute("data-source");
         syncSeg("sourceSeg", "source", state.source);
         syncSourceBlocks();
@@ -1117,6 +1276,7 @@
       });
       document.getElementById("shapeGrid").addEventListener("click", function(ev){
         var b = ev.target.closest("button"); if (!b) return;
+        invalidatePromptChips();
         state.shape = b.getAttribute("data-shape");
         syncSeg("shapeGrid", "shape", state.shape);
         maskDirty = true;
@@ -1124,18 +1284,21 @@
       });
       document.getElementById("effectChips").addEventListener("click", function(ev){
         var b = ev.target.closest("button"); if (!b) return;
+        invalidatePromptChips();
         state.effect = b.getAttribute("data-effect");
         syncSeg("effectChips", "effect", state.effect);
         scheduleGenerate();
       });
       document.getElementById("dotGrid").addEventListener("click", function(ev){
         var b = ev.target.closest("button"); if (!b) return;
+        invalidatePromptChips();
         state.dot = b.getAttribute("data-dot");
         syncSeg("dotGrid", "dot", state.dot);
         scheduleGenerate();
       });
       document.getElementById("tunnelGrid").addEventListener("click", function(ev){
         var b = ev.target.closest("button"); if (!b) return;
+        invalidatePromptChips();
         var v = b.getAttribute("data-tunnel");
         if (v === "off" || state.tunnel === v) state.tunnel = null;
         else state.tunnel = v;
@@ -1144,6 +1307,7 @@
       });
       document.getElementById("bgSeg").addEventListener("click", function(ev){
         var b = ev.target.closest("button"); if (!b) return;
+        invalidatePromptChips();
         state.bg = b.getAttribute("data-bg");
         syncSeg("bgSeg", "bg", state.bg);
         scheduleGenerate();
@@ -1153,6 +1317,7 @@
         var el = document.getElementById(id);
         var out = document.getElementById(id + "Val");
         el.addEventListener("input", function(){
+          invalidatePromptChips();
           state[key] = parseFloat(el.value);
           out.textContent = fmt(state[key]);
           scheduleGenerate();
@@ -1166,15 +1331,18 @@
       bindSlider("angle", "angle", function(v){ return Math.round(v) + "°"; });
 
       document.getElementById("offsetToggle").addEventListener("change", function(ev){
+        invalidatePromptChips();
         state.offset = ev.target.checked; scheduleGenerate();
       });
       document.getElementById("invertToggle").addEventListener("change", function(ev){
+        invalidatePromptChips();
         state.invert = ev.target.checked; scheduleGenerate();
       });
 
       var colorPicker = document.getElementById("colorPicker");
       var colorText = document.getElementById("colorText");
       colorPicker.addEventListener("input", function(){
+        invalidatePromptChips();
         state.color = colorPicker.value;
         colorText.value = colorPicker.value;
         scheduleGenerate();
@@ -1182,6 +1350,7 @@
       colorText.addEventListener("change", function(){
         var v = colorText.value.trim();
         if (/^#?[0-9a-fA-F]{6}$/.test(v)){
+          invalidatePromptChips();
           if (v[0] !== "#") v = "#" + v;
           state.color = v.toLowerCase();
           colorPicker.value = state.color;
@@ -1244,6 +1413,7 @@
         b.type = "button";
         b.textContent = p.name;
         b.addEventListener("click", function(){
+          invalidatePromptChips();
           for (var k in p.cfg) state[k] = p.cfg[k];
           if (!("tunnel" in p.cfg)) state.tunnel = null;
           maskDirty = true;
@@ -1430,6 +1600,7 @@
         });
       }
       function finishRender(){
+        invalidatePromptChips();
         maskDirty = true;
         syncAllControls();
         scheduleGenerate();
@@ -1506,11 +1677,13 @@
         brown:"#8a5a2b", gray:"#868e96", grey:"#868e96", navy:"#1b3a6b", teal:"#0ca678",
         cyan:"#15aabf", magenta:"#d6336c", gold:"#c9962e", silver:"#adb5bd", maroon:"#800000",
         olive:"#5c940d", lime:"#94d82d", coral:"#fa6b57", salmon:"#fa8072", beige:"#d8c49a",
-        indigo:"#3b5bdb", turquoise:"#1abc9c", crimson:"#c2255c", forest:"#2b8a3e"
+        indigo:"#3b5bdb", turquoise:"#1abc9c", crimson:"#c2255c", forest:"#2b8a3e",
+        lavender:"#9775fa", mint:"#63e6be", peach:"#ffa98a", charcoal:"#343a40", cream:"#f1e3c6",
+        "sky blue":"#56b6e8", "royal blue":"#2f5fd0", "hot pink":"#e64980"
       };
       var STOPWORDS = ("a an the of with on in and or to for me my please make create generate draw using use used " +
         "pattern patterns halftone dot dots style look looking background bg shape shaped element elements grid " +
-        "colour color colors colours effect effects design image picture photo from it is are be very really just " +
+        "colour color colors colours effect effects design from it is are be very really just via get " +
         "some all over full whole into as at by that this nice beautiful cool want like give show one two three new " +
         "different various inside within filled fill across around center centre middle edge edges side sides top " +
         "bottom left right thing things stuff way ways kind type sort set sets piece pieces mixed zones tunnel").split(" ");
@@ -1555,46 +1728,61 @@
 
         // Element with explicit context (before source shapes, so "hexagon dots" is an element)
         if (eat(/\bhexagon(al)?\s+(dots|elements)\b/)){ cfg.dot = "hexagon"; chips.push("Hexagons"); }
+        else if (eat(/\bring\s+dots\b/)){ cfg.dot = "ring"; chips.push("Ring dots"); }
 
-        // Source shapes
+        // Source: full-field gradient, or the uploaded photo
+        if (eat(/\bgradient\b/)){ cfg.source = "gradient"; chips.push("Gradient (full field)"); }
+        else if (eat(/\bphoto(graph)?\b|\bpicture\b/)){ cfg.source = "image"; chips.push("Photo source"); }
+
+        // Source shapes (plurals included; a bare "ring" is the Ring shape,
+        // while "rings" belongs to the concentric field — see effect rules)
         if (eat(/\bwave\s*band\b/)){ cfg.source = "shape"; cfg.shape = "wave"; chips.push("Wave Band shape"); }
-        else if (eat(/\bstar\b/)){ cfg.source = "shape"; cfg.shape = "star"; chips.push("Star shape"); }
-        else if (eat(/\bheart\b/)){ cfg.source = "shape"; cfg.shape = "heart"; chips.push("Heart shape"); }
-        else if (eat(/\bcube\b/)){ cfg.source = "shape"; cfg.shape = "cube"; chips.push("Cube shape"); }
-        else if (eat(/\bhexagon\b/) && !cfg.dot){ cfg.source = "shape"; cfg.shape = "hexagon"; chips.push("Hexagon shape"); }
+        else if (eat(/\bstars?\b/)){ cfg.source = "shape"; cfg.shape = "star"; chips.push("Star shape"); }
+        else if (eat(/\bhearts?\b/)){ cfg.source = "shape"; cfg.shape = "heart"; chips.push("Heart shape"); }
+        else if (eat(/\bcubes?\b/)){ cfg.source = "shape"; cfg.shape = "cube"; chips.push("Cube shape"); }
+        else if (eat(/\bdisc\b|\bcircle\s+shape\b/)){ cfg.source = "shape"; cfg.shape = "circle"; chips.push("Circle shape"); }
+        else if (eat(/\bring\s+shape\b|\bring\b/)){ cfg.source = "shape"; cfg.shape = "ring"; chips.push("Ring shape"); }
+        else if (eat(/\bhexagons?\b/) && !cfg.dot){ cfg.source = "shape"; cfg.shape = "hexagon"; chips.push("Hexagon shape"); }
 
-        // Fields / effects — first match wins
+        // Fields / effects — first match wins. Synonyms included:
+        // rings → concentric, swirl → spiral, rays → sunburst, burst → radial.
         var effRules = [
           [/\bconcentric(\s+circles?)?\b/, "concentric"],
           [/\btopographic\b|\bcontour(\s+lines?)?\b/, "contour"],
-          [/\bsunburst\b|\bsun\s*rays\b|\bstarburst\b/, "sunburst"],
-          [/\bspiral\b/, "spiral"],
+          [/\bsunburst\b|\bsun\s*rays\b|\bstarburst\b|\brays\b/, "sunburst"],
+          [/\bspiral\b|\bswirl(ing|y)?\b|\bwhirl\b/, "spiral"],
           [/\bperspective\b|\bvanishing\b/, "perspective"],
           [/\bdiamond(\s+grid)?\b/, "diamond"],
           [/\bhex\s*grid\b|\bhexagonal\s+grid\b|\bhoneycomb\b/, "hexgrid"],
           [/\bjitter\b|\bscatter(ed|ing)?\b|\brandom\b/, "jitter"],
-          [/\bradial(\s+burst)?\b/, "radial"],
+          [/\bradial(\s+burst)?\b|\bburst\b/, "radial"],
           [/\bvignette\b/, "vignette"],
           [/\b(centre|center)\s+glow\b|\bglow\b/, "glow"],
           [/\bdiagonal\b/, "diagonal"],
           [/\blinear(\s+fade)?\b|\bfade\b/, "linear"],
-          [/\bwave\b/, "wave"],
+          [/\bwaves?\b/, "wave"],
           [/\brings\b/, "concentric"],
+          [/\bimage\s+only\b/, "imageonly"],
           [/\bflat\b/, "flat"]
         ];
         for (var ei = 0; ei < effRules.length; ei++){
           if (eat(effRules[ei][0])){ cfg.effect = effRules[ei][1]; chips.push(EFFECT_LABELS[cfg.effect]); break; }
         }
 
-        // Element shapes
+        // Element shapes — synonyms: balls → circles, blocks → squares,
+        // stripes/lines → dashes. Words are always consumed; with a tunnel
+        // model active the tunnel chooses the element kinds, so no element
+        // is applied (and no chip claims one).
         if (!cfg.dot){
-          if (eat(/\btriangles?\b/)){ cfg.dot = "triangle"; chips.push("Triangles"); }
-          else if (eat(/\bcross(es)?\b|\bplus(es)?\b/)){ cfg.dot = "cross"; chips.push("Crosses"); }
-          else if (eat(/\bdonuts?\b|\bring\s+dots\b/)){ cfg.dot = "ring"; chips.push("Ring dots"); }
-          else if (eat(/\bhalf[-\s]?circles?\b|\bsemicircles?\b/)){ cfg.dot = "half"; chips.push("Half-circles"); }
-          else if (!cfg.tunnel && eat(/\bdash(es)?\b|\blines?\b/)){ cfg.dot = "dash"; chips.push("Dashes"); }
-          else if (!cfg.tunnel && eat(/\bsquares?\b/)){ cfg.dot = "square"; chips.push("Square dots"); }
-          else if (eat(/\bcircles?\b|\bround\b/)){ cfg.dot = "circle"; chips.push("Circle dots"); }
+          var dotVal = null, dotLabel = null;
+          if (eat(/\btriangles?\b/)){ dotVal = "triangle"; dotLabel = "Triangles"; }
+          else if (eat(/\bcross(es)?\b|\bplus(es)?\b/)){ dotVal = "cross"; dotLabel = "Crosses"; }
+          else if (eat(/\bdonuts?\b/)){ dotVal = "ring"; dotLabel = "Ring dots"; }
+          else if (eat(/\bhalf[-\s]?circles?\b|\bsemicircles?\b/)){ dotVal = "half"; dotLabel = "Half-circles"; }
+          else if (eat(/\bdash(es)?\b|\blines?\b|\bstripes?\b/)){ dotVal = "dash"; dotLabel = "Dashes"; }
+          else if (eat(/\bsquares?\b|\bblocks?\b/)){ dotVal = "square"; dotLabel = "Square dots"; }
+          else if (eat(/\bcircles?\b|\bballs?\b|\bround\b/)){ dotVal = "circle"; dotLabel = "Circle dots"; }
+          if (dotVal && !cfg.tunnel){ cfg.dot = dotVal; chips.push(dotLabel); }
         }
 
         // Colour words (first one wins; dark/light shades supported)
@@ -1615,6 +1803,7 @@
         if (eat(/\bvery\s+dense\b/)){ cfg.spacing = 12; cfg.density = 120; chips.push("Very dense"); }
         else if (eat(/\bdense\b|\bfine\b|\bdetailed\b/)){ cfg.spacing = 17; cfg.density = 112; chips.push("Dense"); }
         if (eat(/\bsparse\b|\bspread\s+out\b|\bwide\s+spacing\b/)){ cfg.spacing = 36; chips.push("Sparse"); }
+        if (eat(/\bcoarse\b/)){ cfg.spacing = 34; chips.push("Coarse"); }
         if (eat(/\bbig\b|\blarge\b|\bhuge\b|\bbold\b/)){ cfg.max = 36; cfg.min = 5; chips.push("Big dots"); }
         else if (eat(/\bsmall\b|\btiny\b/)){ cfg.max = 13; chips.push("Small dots"); }
         if (eat(/\bthick\b/)){ if (cfg.max === undefined) cfg.max = 30; chips.push("Thick"); }
@@ -1630,6 +1819,36 @@
           var numM = eat(/\b(\d+)\b/);
           if (numM){ cfg.seed = parseInt(numM[1], 10); chips.push("Seed " + cfg.seed); }
         }
+
+        // A tunnel prompt with no named effect keeps the tunnel's classic
+        // flat sizing (the v3 behaviour) — said out loud in the chips.
+        if (cfg.tunnel && cfg.effect === undefined){ cfg.effect = "flat"; chips.push("Flat Fill"); }
+
+        // Synonym sweep: a leftover word that IS in the vocabulary is
+        // understood — it fills its slot if the slot is still free, and
+        // otherwise reads as an echo of a setting already chosen (e.g.
+        // "rings" after "concentric circles"). It is never reported as
+        // "not understood".
+        var SYNONYMS = [
+          [/\brings\b/, "effect", "concentric"],
+          [/\bspiral\b|\bswirl(ing|y)?\b/, "effect", "spiral"],
+          [/\bsunburst\b|\brays\b/, "effect", "sunburst"],
+          [/\bwaves?\b/, "effect", "wave"],
+          [/\bglow\b/, "effect", "glow"],
+          [/\bcircles?\b|\bballs?\b/, "dot", "circle"],
+          [/\bsquares?\b|\bblocks?\b/, "dot", "square"],
+          [/\bdash(es)?\b|\blines?\b|\bstripes?\b/, "dot", "dash"],
+          [/\btriangles?\b/, "dot", "triangle"]
+        ];
+        SYNONYMS.forEach(function(s){
+          if (s[0].test(t)){
+            if (cfg[s[1]] === undefined && !(s[1] === "dot" && cfg.tunnel)){
+              cfg[s[1]] = s[2];
+              chips.push(s[1] === "effect" ? EFFECT_LABELS[s[2]] : ELEMENT_LABELS[s[2]]);
+            }
+            eat(new RegExp(s[0].source, "g"));
+          }
+        });
 
         // Whatever is left and is not a stopword was NOT understood — say so.
         var notUnderstood = [];
@@ -1661,7 +1880,25 @@
         if (cfg.offset !== undefined) state.offset = cfg.offset;
         maskDirty = true;
         syncAllControls();
-        scheduleGenerate();
+        generate(); // synchronous on purpose: when a prompt is applied, the
+                    // controls AND the render already show it — never a
+                    // debounced gap where the screen disagrees with the chips.
+      }
+
+      /* The parse chips describe the LAST prompt applied. Any manual
+         change (preset, control, variation) makes that description stale,
+         so the chips and the "Done" status are cleared the moment the
+         user touches anything — the screen never claims a prompt is in
+         effect when it no longer is. */
+      function invalidatePromptChips(){
+        if (typeof parseChips === "undefined" || !parseChips) return;
+        parseChips.innerHTML = "";
+        parseChips.classList.remove("show");
+        if (typeof promptStatus !== "undefined" && promptStatus && promptStatus.dataset.fromPrompt === "1"){
+          promptStatus.textContent = "";
+          promptStatus.className = "prompt-status";
+          delete promptStatus.dataset.fromPrompt;
+        }
       }
 
       function renderChips(parsed){
@@ -1701,6 +1938,7 @@
         } else {
           setPromptStatus("None of those words are in the parser's vocabulary — see “Not understood” below, or try AI assist.", "err");
         }
+        promptStatus.dataset.fromPrompt = "1";
       });
 
       /* ---------- testing API ---------- */
@@ -1716,7 +1954,17 @@
         setState: function(cfg){ for (var k in cfg) state[k] = cfg[k]; maskDirty = true; syncAllControls(); generate(); },
         getState: function(){ return state; },
         getCustomPath: function(){ return customPath; },
-        trySubjectPath: trySubjectPath
+        trySubjectPath: trySubjectPath,
+        getVariations: function(){
+          return variations.map(function(v){
+            var cfgCopy = {};
+            for (var k in v.cfg) cfgCopy[k] = v.cfg[k];
+            return { label: v.label, cfg: cfgCopy, dots: v.dots.length, rings: v.rings.length };
+          });
+        },
+        getVariationDots: function(i){
+          return variations[i] ? JSON.stringify({ dots: variations[i].dots, rings: variations[i].rings }) : null;
+        }
       };
 
       generate();
