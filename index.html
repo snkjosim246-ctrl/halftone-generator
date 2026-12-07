@@ -269,6 +269,32 @@
         </div>
         <p class="lede">A regular grid of dots whose size follows a brightness field — the classic print halftone, built as true vector output.</p>
 
+        <section aria-labelledby="h-export">
+          <h2 id="h-export">Export</h2>
+          <div class="field">
+            <label for="metaTitle">Title</label>
+            <input type="text" id="metaTitle" value="Halftone Dot Pattern" />
+          </div>
+          <div class="field">
+            <label for="metaDesc">Description</label>
+            <textarea id="metaDesc">Vector halftone dot pattern — a regular grid of dots sized by a brightness field. Fully editable vector artwork.</textarea>
+          </div>
+          <div class="export-grid">
+            <button type="button" class="btn primary" id="dlSvg">Download SVG</button>
+            <button type="button" class="btn" id="dlEps">Download EPS</button>
+          </div>
+          <div class="export-row">
+            <select id="pngSize" aria-label="PNG size">
+              <option value="1000">1000 px</option>
+              <option value="2000">2000 px</option>
+              <option value="3000">3000 px</option>
+              <option value="4000" selected>4000 px</option>
+            </select>
+            <button type="button" class="btn" id="dlPng">Download PNG</button>
+          </div>
+          <p class="export-note">SVG and EPS are true vector files on a 5000 × 5000 artboard (25 MP) — every dot is its own editable shape inside one “Halftone Dots” group.</p>
+        </section>
+
         <section class="prompt-sec" aria-labelledby="h-prompt">
           <h2 id="h-prompt">✨ Prompt <span class="hint">describe it in words</span></h2>
           <div class="field">
@@ -412,31 +438,6 @@
           </div>
         </section>
 
-        <section aria-labelledby="h-export">
-          <h2 id="h-export">Export</h2>
-          <div class="field">
-            <label for="metaTitle">Title</label>
-            <input type="text" id="metaTitle" value="Halftone Dot Pattern" />
-          </div>
-          <div class="field">
-            <label for="metaDesc">Description</label>
-            <textarea id="metaDesc">Vector halftone dot pattern — a regular grid of dots sized by a brightness field. Fully editable vector artwork.</textarea>
-          </div>
-          <div class="export-grid">
-            <button type="button" class="btn primary" id="dlSvg">Download SVG</button>
-            <button type="button" class="btn" id="dlEps">Download EPS</button>
-          </div>
-          <div class="export-row">
-            <select id="pngSize" aria-label="PNG size">
-              <option value="1000">1000 px</option>
-              <option value="2000">2000 px</option>
-              <option value="3000">3000 px</option>
-              <option value="4000" selected>4000 px</option>
-            </select>
-            <button type="button" class="btn" id="dlPng">Download PNG</button>
-          </div>
-          <p class="export-note">SVG and EPS are true vector files on a 5000 × 5000 artboard (25 MP) — every dot is its own editable shape inside one “Halftone Dots” group.</p>
-        </section>
       </aside>
 
       <!-- ================= STAGE ================= -->
