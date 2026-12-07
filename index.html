@@ -2129,9 +2129,15 @@
           else if (eat(/\bhalf[-\s]?circles?\b|\bsemicircles?\b/)){ dotVal = "half"; dotLabel = "Half-circles"; }
           else if (eat(/\bdash(es)?\b|\blines?\b|\bstripes?\b/)){ dotVal = "dash"; dotLabel = "Dashes"; }
           else if (eat(/\bsquares?\b|\bblocks?\b/)){ dotVal = "square"; dotLabel = "Square dots"; }
-          else if (eat(/\bcircles?\b|\bballs?\b|\bround\b/)){ dotVal = "circle"; dotLabel = "Circle dots"; }
+          else if (eat(/\bcircles?\b|\bballs?\b|\bround\b|\bdots?\b/)){ dotVal = "circle"; dotLabel = "Circle dots"; }
           if (dotVal && !cfg.tunnel && !excludedDots[dotVal]){ cfg.dot = dotVal; chips.push(dotLabel); }
         }
+        // The generic word "dots" — and a prompt that names NO element
+        // shape at all — means CIRCLES. A shape survives a prompt only
+        // when the prompt names it (or a tunnel model chooses the kinds);
+        // a hexagon left over from an earlier UI click must never leak
+        // into a fresh prompt's render.
+        if (!cfg.dot && !cfg.tunnel && !excludedDots.circle){ cfg.dot = "circle"; cfg.dotDefault = true; chips.push("Circle dots"); }
 
         // Colour words (first one wins; dark/light shades supported)
         var names = Object.keys(COLOR_WORDS).sort(function(a, b){ return b.length - a.length; });
@@ -2240,7 +2246,7 @@
           [/\bsunburst\b|\brays\b/, "effect", "sunburst"],
           [/\bwaves?\b/, "effect", "wave"],
           [/\bglow\b/, "effect", "glow"],
-          [/\bcircles?\b|\bballs?\b/, "dot", "circle"],
+          [/\bcircles?\b|\bballs?\b|\bdots?\b/, "dot", "circle"],
           [/\bsquares?\b|\bblocks?\b/, "dot", "square"],
           [/\bdash(es)?\b|\blines?\b|\bstripes?\b/, "dot", "dash"],
           [/\btriangles?\b/, "dot", "triangle"]
@@ -2362,6 +2368,9 @@
         // Restore every aspect the refine did NOT name.
         var named = {};
         Object.keys(cfg).forEach(function(k){ if (cfg[k] !== undefined) named[k] = true; });
+        // The parser's circle DEFAULT is not a named aspect: a refine that
+        // never mentions a shape keeps the shape already on screen.
+        if (cfg.dotDefault){ delete named.dot; var dci = parsed.chips.indexOf("Circle dots"); if (dci >= 0) parsed.chips.splice(dci, 1); }
         for (var key in snapshot){ if (!named[key]) state[key] = snapshot[key]; }
         syncAllControls();
         generate();
