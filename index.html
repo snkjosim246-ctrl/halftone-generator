@@ -196,6 +196,18 @@
       .empty-note.show{ display:block; }
       .stage-foot{ color:var(--faint); font-size:12px; text-align:center; margin-top:14px; }
 
+      /* Prompt mode */
+      .prompt-sec textarea, .prompt-sec input[type="password"]{
+        width:100%; background:var(--panel-2); border:1px solid var(--line); border-radius:8px;
+        color:var(--text); padding:9px 12px; font:inherit;
+      }
+      .prompt-sec textarea{ resize:vertical; min-height:64px; }
+      .prompt-sec textarea:focus, .prompt-sec input[type="password"]:focus{ border-color:var(--gold); outline:none; }
+      .prompt-status{ font-size:12.5px; margin:10px 0 2px; min-height:1.2em; color:var(--muted); }
+      .prompt-status.ok{ color:#7dd87d; }
+      .prompt-status.err{ color:#ff9c9c; }
+      button:disabled{ opacity:.55; cursor:wait; }
+
       @media (max-width:900px){
         .app{ flex-direction:column; }
         .controls{ width:100%; flex:none; max-height:none; position:static; border-right:none; border-bottom:1px solid var(--line); order:2; }
@@ -216,6 +228,22 @@
           <h1>Halftone <span>Generator</span></h1>
         </div>
         <p class="lede">A regular grid of dots whose size follows a brightness field — the classic print halftone, built as true vector output.</p>
+
+        <section class="prompt-sec" aria-labelledby="h-prompt">
+          <h2 id="h-prompt">✨ Prompt <span class="hint">describe it in words</span></h2>
+          <div class="field">
+            <textarea id="promptText" rows="3" placeholder="e.g. a cat silhouette with big navy dots on white, fine spacing"></textarea>
+          </div>
+          <button type="button" class="btn primary" id="promptGo" style="width:100%">Generate from prompt</button>
+          <div id="promptKeyRow" hidden style="margin-top:10px">
+            <div class="field">
+              <label for="promptKey">Your Gemini API key (stored only in this browser)</label>
+              <input type="password" id="promptKey" placeholder="Paste your Gemini API key" autocomplete="off" />
+            </div>
+            <p class="export-note">Get a free key at aistudio.google.com → “Get API key”. The key is kept in this browser and used only to call Google.</p>
+          </div>
+          <p class="prompt-status" id="promptStatus" role="status"></p>
+        </section>
 
         <section aria-labelledby="h-source">
           <h2 id="h-source">Source</h2>
@@ -398,6 +426,7 @@
       var imgData = null;
       var imageLoaded = false;
       var maskDirty = true, imgDirty = false;
+      var customPath = null;      // AI-drawn subject silhouette (SVG path data, 0..1000 space)
 
       function readLuminance(canvas, usePhotoLuma){
         var ctx = canvas.getContext("2d");
@@ -529,10 +558,19 @@
         return lum * eff;
       }
 
+      function drawCustomPath(){
+        var ctx = maskCanvas.getContext("2d");
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, SIZE, SIZE);
+        ctx.fillStyle = "#fff";
+        try { ctx.fill(new Path2D(customPath)); } catch (e) { /* validated before use */ }
+      }
+
       /* ---------- generation ---------- */
       function generate(){
         if (state.source === "shape" && maskDirty){
-          drawShape(state.shape);
+          if (state.shape === "custom" && customPath) drawCustomPath();
+          else drawShape(state.shape);
           maskData = readLuminance(maskCanvas, false);
           maskDirty = false;
         }
@@ -897,12 +935,249 @@
         presetGrid.appendChild(b);
       });
 
+      /* ---------- prompt mode (Gemini) ----------
+         The AI returns SETTINGS ONLY as JSON, plus — when the prompt
+         names a subject — one simple filled SVG silhouette path that
+         is validated and used as the halftone source mask. */
+      var GEMINI_MODEL = "gemini-3.1-flash-lite";
+      var SHAPES = ["circle", "star", "hexagon", "cube", "heart", "wave", "ring"];
+      var EFFECTS = ["radial", "linear", "wave", "vignette", "glow", "diagonal", "flat", "imageonly"];
+      var promptText = document.getElementById("promptText"),
+          promptGo = document.getElementById("promptGo"),
+          promptStatus = document.getElementById("promptStatus"),
+          promptKeyRow = document.getElementById("promptKeyRow"),
+          promptKeyInput = document.getElementById("promptKey");
+
+      // "Subject" button in the shape grid — appears once an AI subject exists.
+      var customBtn = document.createElement("button");
+      customBtn.type = "button";
+      customBtn.textContent = "Subject";
+      customBtn.setAttribute("data-shape", "custom");
+      customBtn.setAttribute("aria-pressed", "false");
+      customBtn.hidden = true;
+      document.getElementById("shapeGrid").appendChild(customBtn);
+
+      function geminiKey(){
+        var k = null;
+        try {
+          k = localStorage.getItem("vf_gemini_key") ||
+              localStorage.getItem("psd_studio_pro_gemini_key_v2") ||
+              localStorage.getItem("halftone_gemini_key");
+        } catch (e) { /* storage unavailable */ }
+        return k ? String(k).trim() : "";
+      }
+      function refreshKeyRow(){
+        var has = !!geminiKey();
+        promptKeyRow.hidden = has;
+        return has;
+      }
+      function saveTypedKey(){
+        var v = promptKeyInput.value.trim();
+        if (v) { try { localStorage.setItem("halftone_gemini_key", v); } catch (e) {} }
+        return v;
+      }
+      promptKeyInput.addEventListener("change", function(){
+        if (saveTypedKey()) { refreshKeyRow(); setPromptStatus("Key saved in this browser.", "ok"); }
+      });
+      function setPromptStatus(msg, kind){
+        promptStatus.textContent = msg;
+        promptStatus.className = "prompt-status" + (kind ? " " + kind : "");
+      }
+      function extractJSON(text){
+        if (!text) return null;
+        var t = String(text).replace(/```(?:json)?/gi, "").trim();
+        var start = t.indexOf("{"), end = t.lastIndexOf("}");
+        if (start === -1 || end === -1 || end < start) return null;
+        try { return JSON.parse(t.slice(start, end + 1)); } catch (e) { return null; }
+      }
+      function geminiCall(key, instruction){
+        var url = "https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL +
+                  ":generateContent?key=" + encodeURIComponent(key);
+        var ctrl = ("AbortController" in window) ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 60000) : null;
+        function done(){ if (timer) clearTimeout(timer); }
+        return fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: instruction }] }],
+            generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
+          }),
+          signal: ctrl ? ctrl.signal : undefined
+        }).then(function(resp){
+          if (resp.status === 429) { done(); throw new Error("QUOTA"); }
+          if (resp.status === 400 || resp.status === 403) { done(); throw new Error("BADKEY"); }
+          if (!resp.ok) { done(); throw new Error("HTTP " + resp.status); }
+          return resp.json();
+        }).then(function(data){
+          done();
+          var parts = data && data.candidates && data.candidates[0] &&
+                      data.candidates[0].content && data.candidates[0].content.parts;
+          var text = "";
+          if (parts) parts.forEach(function(p){ if (p.text) text += p.text; });
+          return text;
+        }, function(err){ done(); throw err; });
+      }
+      function geminiJSON(key, instruction){
+        return geminiCall(key, instruction).then(function(text){
+          var obj = extractJSON(text);
+          if (obj) return obj;
+          return geminiCall(key, instruction + "\nIMPORTANT: Reply with ONLY the JSON object — no markdown, no code fences, no explanation.").then(function(text2){
+            var obj2 = extractJSON(text2);
+            if (!obj2) throw new Error("BADRESPONSE");
+            return obj2;
+          });
+        });
+      }
+      function promptError(err){
+        if (err && err.message === "QUOTA") return "Gemini quota limit reached (HTTP 429). Please wait a while and try again, or use a different API key.";
+        if (err && err.message === "BADKEY") return "That Gemini API key was rejected by Google. Check the key and try again.";
+        if (err && err.message === "BADRESPONSE") return "The AI reply could not be understood. Please try again, maybe with a simpler description.";
+        if (err && err.name === "AbortError") return "The request timed out. Check your connection and try again.";
+        return "Something went wrong while contacting Gemini. Please try again.";
+      }
+      function halftoneInstruction(userText){
+        return "You set the controls of a halftone dot-pattern generator. From the user's description, reply with ONLY a JSON object with these fields:\n" +
+          "{\"shape\": one of circle|star|hexagon|cube|heart|wave|ring or null, \"effect\": one of radial|linear|wave|vignette|glow|diagonal|flat|imageonly, \"dotShape\": \"circle\" or \"square\", \"color\": \"#rrggbb\", \"background\": \"transparent\"|\"white\"|\"black\", \"minDot\": number 0-20, \"maxDot\": number 2-44, \"spacing\": number 9-60, \"density\": number 20-160, \"angle\": number 0-90, \"invert\": true or false, \"subject\": string or null, \"fallbackShape\": one of the shape ids}\n" +
+          "Rules: if the user names a subject, object or creature (e.g. \"a cat\", \"an owl\", \"a fish\"), set \"subject\" to that short noun phrase, set \"shape\" to null, and set \"fallbackShape\" to the built-in shape closest to the subject. If the user names one of the built-in shapes instead, set \"shape\" and set \"subject\" to null and \"fallbackShape\" to that same shape. \"Fine, small, dense dots\" means small spacing and maxDot; \"big bold dots\" means larger spacing and maxDot. Convert colour words to hex. Default effect is \"flat\" when a subject is named and no effect is described.\n" +
+          "User description: " + userText;
+      }
+      function subjectInstruction(subject){
+        return "Draw ONE simple filled silhouette of " + subject + " as SVG path data. Reply with ONLY a JSON object: {\"path\": \"...\"}.\n" +
+          "The path must fit a viewBox of 0 0 1000 1000, be a single closed filled silhouette (like a stencil or icon), centred and occupying most of the frame, using only absolute M, L, C, Q and Z commands. No strokes, no holes, no extra elements, no text.";
+      }
+      function clampNum(v, lo, hi, fallback){
+        v = parseFloat(v);
+        if (isNaN(v)) return fallback;
+        return Math.max(lo, Math.min(hi, v));
+      }
+      function applyPromptParams(p){
+        if (!p || typeof p !== "object") throw new Error("BADRESPONSE");
+        if (typeof p.effect === "string" && EFFECTS.indexOf(p.effect) >= 0) state.effect = p.effect;
+        if (p.dotShape === "circle" || p.dotShape === "square") state.dot = p.dotShape;
+        if (typeof p.color === "string" && /^#?[0-9a-fA-F]{6}$/.test(p.color.trim())){
+          var c = p.color.trim();
+          if (c[0] !== "#") c = "#" + c;
+          state.color = c.toLowerCase();
+        }
+        if (p.background === "transparent" || p.background === "white" || p.background === "black") state.bg = p.background;
+        state.min = clampNum(p.minDot, 0, 20, state.min);
+        state.max = clampNum(p.maxDot, 2, 44, state.max);
+        if (state.max <= state.min) state.max = Math.min(44, state.min + 2);
+        state.spacing = clampNum(p.spacing, 9, 60, state.spacing);
+        state.density = clampNum(p.density, 20, 160, state.density);
+        state.angle = clampNum(p.angle, 0, 90, state.angle);
+        if (typeof p.invert === "boolean") state.invert = p.invert;
+        if (typeof p.shape === "string" && SHAPES.indexOf(p.shape) >= 0){
+          state.shape = p.shape;
+          state.source = "shape";
+        }
+      }
+      function validatePathData(d){
+        if (typeof d !== "string") return false;
+        var t = d.trim();
+        if (t.length < 10 || t.length > 20000) return false;
+        if (!/^[MmLlHhVvCcSsQqTtAaZz0-9.,\s\-+eE]+$/.test(t)) return false;
+        if (!/[Mm]/.test(t) || !/[LlCcSsQqHhVvZz]/.test(t)) return false;
+        try { new Path2D(t); } catch (e) { return false; }
+        return true;
+      }
+      function trySubjectPath(d){
+        if (!validatePathData(d)) return false;
+        var test = document.createElement("canvas");
+        test.width = SIZE; test.height = SIZE;
+        var tctx = test.getContext("2d");
+        tctx.fillStyle = "#000"; tctx.fillRect(0, 0, SIZE, SIZE);
+        tctx.fillStyle = "#fff";
+        try { tctx.fill(new Path2D(d)); } catch (e) { return false; }
+        var data = readLuminance(test, false);
+        var bright = 0;
+        for (var i = 0; i < data.length; i += 97) if (data[i] > 0.5) bright++;
+        return bright > 20; // the silhouette must actually fill some area
+      }
+      function fetchSubjectPath(key, subject){
+        return geminiJSON(key, subjectInstruction(subject)).then(function(r){
+          var d = r && typeof r.path === "string" ? r.path.trim() : "";
+          return (d && trySubjectPath(d)) ? d : null;
+        }, function(err){
+          if (err && (err.message === "QUOTA" || err.message === "BADKEY")) throw err;
+          return null;
+        });
+      }
+      function finishRender(){
+        maskDirty = true;
+        syncAllControls();
+        scheduleGenerate();
+      }
+
+      promptGo.addEventListener("click", function(){
+        var text = promptText.value.trim();
+        if (!text){
+          setPromptStatus("Write a short description first, e.g. \"big red dots in a star on a white background\".", "err");
+          return;
+        }
+        var key = geminiKey() || saveTypedKey();
+        if (!key){
+          refreshKeyRow();
+          setPromptStatus("No Gemini API key found. Paste your key in the field above — it is stored only in this browser.", "err");
+          promptKeyInput.focus();
+          return;
+        }
+        refreshKeyRow();
+        promptGo.disabled = true;
+        setPromptStatus("Asking Gemini…", "");
+        geminiJSON(key, halftoneInstruction(text)).then(function(p){
+          applyPromptParams(p);
+          var subject = (typeof p.subject === "string") ? p.subject.trim() : "";
+          if (!subject){
+            finishRender();
+            setPromptStatus("Done — the controls below were set from your prompt.", "ok");
+            promptGo.disabled = false;
+            return;
+          }
+          var fallback = (typeof p.fallbackShape === "string" && SHAPES.indexOf(p.fallbackShape) >= 0) ? p.fallbackShape : "circle";
+          setPromptStatus("Drawing the “" + subject + "” silhouette…", "");
+          fetchSubjectPath(key, subject).then(function(d){
+            return d ? d : fetchSubjectPath(key, subject); // one retry
+          }).then(function(d){
+            if (d){
+              customPath = d;
+              state.source = "shape";
+              state.shape = "custom";
+              customBtn.hidden = false;
+              finishRender();
+              setPromptStatus("Done — halftone built from an AI-drawn “" + subject + "” silhouette, with the other settings from your prompt.", "ok");
+            } else {
+              state.source = "shape";
+              state.shape = fallback;
+              finishRender();
+              setPromptStatus("The AI could not draw a usable “" + subject + "” silhouette, so the closest built-in shape was used instead. All the other settings from your prompt were applied.", "err");
+            }
+            promptGo.disabled = false;
+          }).catch(function(err){
+            state.source = "shape";
+            state.shape = fallback;
+            finishRender();
+            setPromptStatus(promptError(err), "err");
+            promptGo.disabled = false;
+          });
+        }).catch(function(err){
+          setPromptStatus(promptError(err), "err");
+          promptGo.disabled = false;
+        });
+      });
+      refreshKeyRow();
+
       /* ---------- testing API ---------- */
       window.HT = {
         getDots: function(){ return dots.slice(); },
         buildSVG: buildSVG,
         buildEPS: buildEPS,
-        setSourceImage: setSourceImage
+        setSourceImage: setSourceImage,
+        applyPromptParams: applyPromptParams,
+        getState: function(){ return state; },
+        getCustomPath: function(){ return customPath; },
+        trySubjectPath: trySubjectPath
       };
 
       generate();
