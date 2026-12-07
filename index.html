@@ -279,11 +279,7 @@
           <button type="button" class="btn ai" id="aiGo">AI assist (optional) — subjects &amp; tricky phrases</button>
           <p class="export-note">The prompt is read by a built-in rule parser — no AI model, no key, no network — so the same words always give the same pattern. AI assist is only for naming a subject (e.g. “a cat”) or phrases the parser cannot read.</p>
           <div id="promptKeyRow" hidden style="margin-top:10px">
-            <div class="field">
-              <label for="promptKey">Your Gemini API key (stored only in this browser)</label>
-              <input type="password" id="promptKey" placeholder="Paste your Gemini API key" autocomplete="off" />
-            </div>
-            <p class="export-note">Get a free key at aistudio.google.com → “Get API key”. The key is kept in this browser and used only to call Google.</p>
+            <p class="export-note">API key is set once in Jasim Studio.</p>
           </div>
           <p class="prompt-status" id="promptStatus" role="status"></p>
         </section>
@@ -1438,8 +1434,7 @@
           aiGo = document.getElementById("aiGo"),
           parseChips = document.getElementById("parseChips"),
           promptStatus = document.getElementById("promptStatus"),
-          promptKeyRow = document.getElementById("promptKeyRow"),
-          promptKeyInput = document.getElementById("promptKey");
+          promptKeyRow = document.getElementById("promptKeyRow");
 
       // "Subject" button in the shape grid — appears once an AI subject exists.
       var customBtn = document.createElement("button");
@@ -1464,14 +1459,7 @@
         promptKeyRow.hidden = has;
         return has;
       }
-      function saveTypedKey(){
-        var v = promptKeyInput.value.trim();
-        if (v) { try { localStorage.setItem("halftone_gemini_key", v); } catch (e) {} }
-        return v;
-      }
-      promptKeyInput.addEventListener("change", function(){
-        if (saveTypedKey()) { refreshKeyRow(); setPromptStatus("Key saved in this browser.", "ok"); }
-      });
+      function saveTypedKey(){ return ""; }
       function setPromptStatus(msg, kind){
         promptStatus.textContent = msg;
         promptStatus.className = "prompt-status" + (kind ? " " + kind : "");
@@ -1615,8 +1603,7 @@
         var key = geminiKey() || saveTypedKey();
         if (!key){
           refreshKeyRow();
-          setPromptStatus("No Gemini API key found. Paste your key in the field above — it is stored only in this browser.", "err");
-          promptKeyInput.focus();
+          setPromptStatus("No Gemini API key found. API key is set once in Jasim Studio.", "err");
           return;
         }
         refreshKeyRow();
